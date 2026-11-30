@@ -25,3 +25,7 @@ crash.log
 
 # Linode API token
 .linode-cli-token
+
+# Deployment (make deploy)
+deploy/vm.env
+.deploy/
