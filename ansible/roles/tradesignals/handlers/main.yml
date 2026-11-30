@@ -1,0 +1,11 @@
+---
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+# Restarting the unit runs `docker compose down` then `up -d`, so a new image,
+# compose file or env file always takes effect.
+- name: Restart tradesignals
+  ansible.builtin.systemd:
+    name: tradesignals
+    state: restarted

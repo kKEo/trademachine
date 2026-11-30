@@ -1,0 +1,31 @@
+# {{ ansible_managed }}
+{% set args = ['--data', ts_data, '--symbols', ts_symbols, '--strategy', ts_strategy] %}
+{% if ts_broker %}{% set args = args + ['--broker', ts_broker] %}{% endif %}
+{% if ts_timeframe %}{% set args = args + ['--timeframe', ts_timeframe] %}{% endif %}
+{% if ts_verbose | bool %}{% set args = args + ['--verbose'] %}{% endif %}
+{% set args = args + ['--console', '--console-port', ts_console_port | string] %}
+name: tradesignals
+
+services:
+  tradesignals:
+    build: ./src
+    image: tradesignals:{{ ts_revision }}
+    # Signal-only: --execute is never passed by this deployment.
+    command: {{ args | to_json }}
+    env_file: tradesignals.env
+    environment:
+      TRADESIGNALS_DB: /data/tradesignals.db
+    # The console binds 127.0.0.1 inside the container; host networking makes that the
+    # VM's loopback, reached only through an SSH tunnel. No port is published.
+    network_mode: host
+    volumes:
+      - {{ ts_data_dir }}:/data
+    restart: unless-stopped
+    stop_grace_period: 30s
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

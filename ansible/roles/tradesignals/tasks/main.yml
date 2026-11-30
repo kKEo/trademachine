@@ -1,0 +1,150 @@
+---
+# roles/tradesignals/tasks/main.yml
+# Ships the committed source (git HEAD) to the VM, builds the image there and
+# runs it with Docker Compose under a systemd unit. Never passes --execute.
+
+# ── local: what to deploy (pipe lookups run on the controller) ────────────────
+- name: Read the commit to deploy
+  ansible.builtin.set_fact:
+    ts_revision: "{{ lookup('pipe', 'git -C ' ~ (ts_repo_root | quote) ~ ' rev-parse --short=12 HEAD') }}"
+    ts_dirty: "{{ lookup('pipe', 'git -C ' ~ (ts_repo_root | quote) ~ ' status --porcelain --untracked-files=no') }}"
+
+- name: Warn that uncommitted changes are not deployed
+  ansible.builtin.debug:
+    msg: "The working tree has uncommitted changes; only commit {{ ts_revision }} is deployed."
+  when: ts_dirty | length > 0
+
+# ── remote: directories ───────────────────────────────────────────────────────
+- name: Create the deployment directory
+  ansible.builtin.file:
+    path: "{{ ts_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Create the data directory (owned by the container user)
+  ansible.builtin.file:
+    path: "{{ ts_data_dir }}"
+    state: directory
+    owner: "{{ ts_uid }}"
+    group: "{{ ts_uid }}"
+    mode: "0750"
+
+# ── remote: source tree ───────────────────────────────────────────────────────
+- name: Read the deployed revision
+  ansible.builtin.slurp:
+    src: "{{ ts_dir }}/src/.revision"
+  register: ts_deployed
+  failed_when: false
+
+- name: Ship the source tree when the commit changed
+  when: (ts_deployed.content | default('') | b64decode | trim) != ts_revision
+  block:
+    - name: Archive the commit locally
+      ansible.builtin.set_fact:
+        ts_tarball: >-
+          {{ lookup('pipe', 'mkdir -p ' ~ (ts_tar_dir | quote)
+             ~ ' && git -C ' ~ (ts_repo_root | quote) ~ ' archive --format=tar.gz'
+             ~ ' -o ' ~ ((ts_tar_dir ~ '/src.tar.gz') | quote) ~ ' ' ~ ts_revision
+             ~ ' && echo ' ~ ((ts_tar_dir ~ '/src.tar.gz') | quote)) }}
+      vars:
+        ts_tar_dir: "{{ ts_repo_root }}/.deploy"
+
+    - name: Remove the old source tree
+      ansible.builtin.file:
+        path: "{{ ts_dir }}/src"
+        state: absent
+
+    - name: Create the source directory
+      ansible.builtin.file:
+        path: "{{ ts_dir }}/src"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Unpack the source tree
+      ansible.builtin.unarchive:
+        src: "{{ ts_tarball }}"
+        dest: "{{ ts_dir }}/src"
+        owner: root
+        group: root
+
+    - name: Record the deployed revision
+      ansible.builtin.copy:
+        dest: "{{ ts_dir }}/src/.revision"
+        content: "{{ ts_revision }}\n"
+        owner: root
+        group: root
+        mode: "0644"
+
+# ── remote: configuration ─────────────────────────────────────────────────────
+# Not named .env, so Compose does not also read it for ${...} interpolation.
+- name: Install the environment file (secrets)
+  ansible.builtin.copy:
+    src: "{{ ts_env_file }}"
+    dest: "{{ ts_dir }}/tradesignals.env"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  notify: Restart tradesignals
+
+- name: Write the compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ ts_dir }}/docker-compose.yml"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart tradesignals
+
+# ── remote: image ─────────────────────────────────────────────────────────────
+- name: Check whether the image for this commit exists
+  ansible.builtin.command: docker image inspect --format {{ '{{.Id}}' | quote }} tradesignals:{{ ts_revision }}
+  register: ts_image_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Build the image
+  ansible.builtin.command:
+    cmd: docker compose build --pull
+    chdir: "{{ ts_dir }}"
+  when: ts_image_check.rc != 0
+  changed_when: true
+  notify: Restart tradesignals
+
+# ── remote: service ───────────────────────────────────────────────────────────
+- name: Write the systemd unit
+  ansible.builtin.template:
+    src: tradesignals.service.j2
+    dest: /etc/systemd/system/tradesignals.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload systemd
+    - Restart tradesignals
+
+- name: Apply pending reloads and restarts
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start tradesignals
+  ansible.builtin.systemd:
+    name: tradesignals
+    enabled: true
+    state: started
+
+# ── remote: cleanup (after the restart, so old images are no longer in use) ───
+- name: List tradesignals images
+  ansible.builtin.command: docker image ls tradesignals --format {{ '{{.Tag}}' | quote }}
+  register: ts_images
+  changed_when: false
+  check_mode: false
+
+- name: Remove images of older commits
+  ansible.builtin.command: docker image rm tradesignals:{{ item }}
+  loop: "{{ ts_images.stdout_lines | reject('equalto', ts_revision) | list }}"
+  changed_when: true
