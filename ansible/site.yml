@@ -1,0 +1,55 @@
+---
+# site.yml: prepare the VM and run tradesignals in Docker.
+#
+# Usage (from the repo root): make deploy
+#   or: cd ansible && ansible-playbook -i "tradesignals.wsze.online," site.yml
+#
+# Only one role: ansible-playbook ... site.yml --tags tradesignals
+
+- name: Deploy tradesignals
+  hosts: all
+  become: true
+  gather_facts: true
+
+  pre_tasks:
+    - name: Check that the VM env file exists
+      ansible.builtin.assert:
+        that: ts_env_file is file
+        fail_msg: "Missing {{ ts_env_file }}: copy deploy/vm.env.example to deploy/vm.env and fill it in."
+        quiet: true
+      delegate_to: localhost
+      become: false
+      tags: [always]
+
+    # KEY=value lines; inline " # comments" and surrounding quotes removed, as Compose does.
+    - name: Read the VM env file
+      ansible.builtin.set_fact:
+        ts_env: >-
+          {{ dict(lookup('file', ts_env_file)
+                  | regex_findall('(?m)^[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*=(.*)$')
+                  | map('map', 'regex_replace', '[ \t]+#.*$', '')
+                  | map('map', 'trim')
+                  | map('map', 'regex_replace', '^([\x22\x27])(.*)\1$', '\2')) }}
+      no_log: true
+      tags: [always]
+
+    - name: Check the env file is paper/demo only and the console token is strong
+      ansible.builtin.assert:
+        that:
+          - (ts_env.ALPACA_PAPER | default('') | lower) in ['', 'true', '1', 'yes', 'on']
+          - (ts_env.XTB_DEMO | default('') | lower) in ['', 'true', '1', 'yes', 'on']
+          - ts_env.CONSOLE_TOKEN | default('') | length == 0 or ts_env.CONSOLE_TOKEN | length >= 32
+          - (ts_env.CONSOLE_PORT | default(ts_console_port, true) | string) == (ts_console_port | string)
+        fail_msg: >-
+          deploy/vm.env must keep ALPACA_PAPER and XTB_DEMO true (the VM trades paper/demo only),
+          CONSOLE_TOKEN must be empty or at least 32 characters, and CONSOLE_PORT must match
+          ts_console_port ({{ ts_console_port }}).
+        quiet: true
+      tags: [always]
+
+  roles:
+    - role: base
+      tags: [base]
+
+    - role: tradesignals
+      tags: [tradesignals]
