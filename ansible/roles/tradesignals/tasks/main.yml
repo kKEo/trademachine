@@ -136,15 +136,18 @@
     name: tradesignals
     enabled: true
     state: started
+  # in a dry run on a fresh VM the unit file does not exist yet
+  ignore_errors: "{{ ansible_check_mode }}"
 
 # ── remote: cleanup (after the restart, so old images are no longer in use) ───
 - name: List tradesignals images
   ansible.builtin.command: docker image ls tradesignals --format {{ '{{.Tag}}' | quote }}
   register: ts_images
   changed_when: false
-  check_mode: false
+  when: not ansible_check_mode
 
 - name: Remove images of older commits
   ansible.builtin.command: docker image rm tradesignals:{{ item }}
-  loop: "{{ ts_images.stdout_lines | reject('equalto', ts_revision) | list }}"
+  loop: "{{ ts_images.stdout_lines | default([]) | reject('equalto', ts_revision) | list }}"
   changed_when: true
+  when: not ansible_check_mode
