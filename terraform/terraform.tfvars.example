@@ -1,0 +1,18 @@
+# Copy to terraform.tfvars (gitignored) and fill in.
+# The Linode token is read from ../.linode-cli-token (gitignored). Set
+# linode_token here only if that file does not exist.
+# linode_token = "YOUR_AKAMAI_PERSONAL_ACCESS_TOKEN"
+root_password = "CHANGE_ME_strong_random_password"
+
+# Paste the contents of your ~/.ssh/id_ed25519.pub (or id_rsa.pub)
+ssh_public_key = "ssh-ed25519 AAAA... you@host"
+
+# Optional overrides (defaults are in variables.tf)
+# region        = "de-fra-2"
+# instance_type = "g6-standard-1"
+# domain        = "wsze.online"
+# subdomain     = "tradesignals"   # -> tradesignals.wsze.online
+
+# operator_ipv4_cidr is passed by `make vm-up` (your current public address).
+# Set it here only when you run terraform by hand.
+# operator_ipv4_cidr = "1.2.3.4/32"

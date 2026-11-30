@@ -14,3 +14,14 @@ data/
 *.sqlite*
 *.log
 .DS_Store
+
+# Terraform
+terraform/.terraform/
+terraform/terraform.tfvars
+*.tfstate
+*.tfstate.backup
+*.tfplan
+crash.log
+
+# Linode API token
+.linode-cli-token
