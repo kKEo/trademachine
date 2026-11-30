@@ -11,6 +11,8 @@ Adapters: Alpaca (alpaca-py) and XTB (raw xAPI over websockets). Read README.md 
 - Run on demo broker: `tradesignals --data xtb --broker xtb --symbols AAPL --execute --qty 1`
 - Admin console, offline demo: `python scripts/console-demo.py` (http://127.0.0.1:8788; `CONSOLE_TOKEN=demo` enables actions)
 - Admin console, real feed: add `--console` to a run; terminal view: `tradesignals-tui`
+- VM (Linode, Terraform in `terraform/`, token in `.linode-cli-token`): `make vm-up`, `make vm-down`, `make vm-tunnel`
+- Deploy git HEAD to the VM, signal-only (Ansible in `ansible/`, secrets in `deploy/vm.env`): `make deploy`, `make vm-logs`
 - Docs gate: `python scripts/docs-check.py` (flags, env vars and cited test names must match the code)
 
 ## Architecture rules (do not break)

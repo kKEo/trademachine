@@ -12,6 +12,7 @@
   * [Configuration reference](install/configuration.md)
   * [Commands and flags](install/commands.md)
   * [Accounts, feeds and symbols](install/accounts.md)
+  * [Deploying to a Linode VM](install/deploy-vm.md)
 * [Part III: Operate](operate/README.md)
   * [Monitoring and logs](operate/monitoring.md)
   * [Safety controls and their limits](operate/safety-controls.md)
