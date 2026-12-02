@@ -2,7 +2,7 @@
 # Signal-only by design: the deployment never passes --execute.
 # Override on the command line, e.g. make deploy ARGS='-e ts_symbols=AAPL,MSFT'
 ts_data: alpaca            # market data provider (--data)
-ts_symbols: AAPL           # comma-separated canonical symbols (--symbols)
+ts_symbols: AAPL,AKAM,NET,FSLY  # comma-separated canonical symbols (--symbols)
 ts_strategy: sma_cross     # strategy name (--strategy)
 ts_broker: ""              # optional --broker, read-only without --execute
 ts_timeframe: ""           # optional --timeframe; empty = the strategy's own

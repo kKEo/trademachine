@@ -33,6 +33,19 @@ async def test_pages_render_with_run_history(path):
         assert 'data-symbol="AAPL"' in r.text  # the quote tape
 
 
+async def test_pages_render_before_the_first_tick():
+    # After a restart outside market hours no symbol has a tick yet; the quote tape must not break the page.
+    rig = Rig(events=[])
+    try:
+        async with rig.client() as c:
+            r = await c.get("/")
+            assert r.status_code == 200
+            assert 'data-symbol="AAPL"' in r.text
+            assert [q["change_pct"] for q in (await c.get("/api/quotes")).json()] == [None]
+    finally:
+        await rig.close()
+
+
 async def test_overview_shows_signals_orders_and_account():
     async with finished_run() as rig, rig.client() as c:
         html = (await c.get("/")).text

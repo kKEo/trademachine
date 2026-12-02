@@ -262,7 +262,20 @@ class ConsoleService:
 
     def quotes(self) -> list[dict[str, Any]]:
         ticks = self.engine.last_tick
-        return [self._quote(ticks[s]) if s in ticks else {"symbol": s, "price": None} for s in self.engine.symbols]
+        return [self._quote(ticks[s]) if s in ticks else self._no_quote(s) for s in self.engine.symbols]
+
+    @staticmethod
+    def _no_quote(symbol: str) -> dict[str, Any]:
+        """Same keys as ``_quote``, all empty: a symbol with no tick yet (e.g. outside market hours)."""
+        return {
+            "symbol": symbol,
+            "price": None,
+            "bid": None,
+            "ask": None,
+            "ts": None,
+            "age_sec": None,
+            "change_pct": None,
+        }
 
     def positions(self) -> list[dict[str, Any]]:
         ticks = self.engine.last_tick
