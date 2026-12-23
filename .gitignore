@@ -11,6 +11,7 @@ htmlcov/
 site/
 *.db
 data/
+backups/
 *.sqlite*
 *.log
 .DS_Store

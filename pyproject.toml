@@ -3,7 +3,8 @@ name = "tradesignals"
 version = "0.1.0"
 description = "Provider-agnostic trade signal engine (Alpaca, XTB)"
 readme = "README.md"
-license = {text = "MIT"}
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "websockets>=12",
@@ -38,5 +39,5 @@ target-version = "py311"
 select = ["E", "F", "I", "W", "BLE"]
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"

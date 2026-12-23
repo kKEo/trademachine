@@ -12,6 +12,7 @@ site
 docs
 tests
 data
+backups
 *.db
 *.sqlite*
 *.log
