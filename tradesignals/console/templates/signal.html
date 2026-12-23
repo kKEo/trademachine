@@ -28,8 +28,8 @@
     {% if trip %}
     <div>
       <dt>Trade it {{ trip.role }}</dt>
-      <dd class="fig {{ trip.pnl | tone }}">{% if trip.open %}open{% else %}{{ trip.pnl | signed }}{% endif %}</dd>
-      <dd class="sub fig">{% if not trip.open %}{{ trip.pnl_pct | pct }} in {{ trip.hold_sec | duration }}{% else %}{{ trip.open_qty | qty }} shares held{% endif %}</dd>
+      <dd class="fig {{ trip.pnl | tone }}">{% if trip.run_ended %}not closed{% elif trip.open %}open{% else %}{{ trip.pnl | signed }}{% endif %}</dd>
+      <dd class="sub fig">{% if not trip.open %}{{ trip.pnl_pct | pct }} in {{ trip.hold_sec | duration }}{% elif trip.run_ended %}the session ended first{% else %}{{ trip.open_qty | qty }} shares held{% endif %}</dd>
     </div>
     {% endif %}
   </dl>

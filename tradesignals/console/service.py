@@ -31,7 +31,7 @@ from ..events import (
     StatusEvent,
 )
 from ..models import Bar, OrderRequest, OrderType, Side, Tick, Timeframe, utcnow
-from ..store import Store, StoreWriter, bar_from_row, to_epoch
+from ..store import IN_MEMORY_BROKERS, Store, StoreWriter, account_key, bar_from_row, to_epoch
 from ..strategies import REGISTRY, Strategy
 
 log = logging.getLogger("tradesignals.console")
@@ -308,12 +308,19 @@ class ConsoleService:
     async def _db(self, fn, *args, **kwargs):
         return await asyncio.to_thread(fn, *args, **kwargs)
 
+    def _account(self) -> dict[str, Any] | None:
+        """Which stored equity belongs to the connected account. None without a broker."""
+        b = self.engine.broker
+        if b is None:
+            return None
+        return {"broker": b.name, "paper": b.paper, "run_id": self.run_id if b.name in IN_MEMORY_BROKERS else None}
+
     async def kpis(self) -> dict[str, Any]:
         account = self.engine.account
         positions = self.positions()
         day_start = to_epoch(utcnow().replace(hour=0, minute=0, second=0, microsecond=0))
         day_open, peak = await asyncio.gather(
-            self._db(self.store.equity_first, day_start),
+            self._db(self.store.equity_first, day_start, **(self._account() or {})),
             self._db(self.store.equity_peak, self.run_id or None),
         )
         equity = account.equity if account else None
@@ -341,8 +348,16 @@ class ConsoleService:
         return await self._db(self.store.orders, **filters)
 
     async def equity(self, since: float | None = None) -> list[dict[str, Any]]:
-        rows = await self._db(self.store.equity, since=since, limit=200_000)
-        return _thin([{"time": int(r["ts"]), "value": r["equity"]} for r in _dedupe_seconds(rows)])
+        """The connected account's equity over time, thinned for the chart."""
+        account = self._account()
+        if account is None:
+            return []
+
+        def points() -> list[dict[str, Any]]:
+            rows = self.store.equity(since=since, limit=200_000, **account)
+            return _thin([{"time": int(r["ts"]), "value": r["equity"]} for r in _dedupe_seconds(rows)])
+
+        return await self._db(points)
 
     async def runs(self) -> list[dict[str, Any]]:
         return await self._db(self.store.runs)
@@ -372,27 +387,42 @@ class ConsoleService:
         if blocked:
             raise ActionError(blocked, 403)
 
+    async def _record(self, action: str, detail: str, result: str) -> str:
+        """Write to the audit log. Returns what went wrong, if anything: the action itself is over by now."""
+        try:
+            await self._db(self.store.audit, action, detail, result, self.run_id)
+        except Exception as e:  # noqa: BLE001 - must not hide what happened to the action
+            log.exception("could not write to the audit log: %s %s: %s", action, detail, result)
+            return str(e) or type(e).__name__
+        return ""
+
     async def _audited(self, action: str, detail: str, fn) -> dict[str, Any]:
         """Run an action and record it, whether it worked, was refused or failed."""
         try:
             message = await fn()
         except ActionError as e:
-            await self._db(self.store.audit, action, detail, f"refused: {e.message}", self.run_id)
+            await self._record(action, detail, f"refused: {e.message}")
             raise
         except ActionRefused as e:
-            await self._db(self.store.audit, action, detail, f"refused: {e}", self.run_id)
+            await self._record(action, detail, f"refused: {e}")
             raise ActionError(_sentence(str(e))) from e
         except KillSwitchIncomplete as e:  # it did halt and stop; the message says what is left to do
-            await self._db(self.store.audit, action, detail, f"incomplete: {e}", self.run_id)
+            await self._record(action, detail, f"incomplete: {e}")
             raise ActionError(str(e), 502) from e
         except Exception as e:  # noqa: BLE001
             log.exception("console action %s failed", action)
-            await self._db(self.store.audit, action, detail, f"failed: {e}", self.run_id)
+            await self._record(action, detail, f"failed: {e}")
             raise ActionError(f"The action failed: {e}", 502) from e
-        await self._db(self.store.audit, action, detail, message, self.run_id)
+        problem = await self._record(action, detail, message)
         self._broadcast(Notification("status"))
         self._broadcast(Notification("audit"))
-        return {"ok": True, "message": message}
+        if not problem:
+            return {"ok": True, "message": message}
+        warning = (
+            "Do not repeat it: it was done, but it could not be written to the audit log. "
+            f"Check the free disk space where the database is kept. (Detail: {problem})"
+        )
+        return {"ok": True, "message": f"{message} {warning}", "warning": warning}
 
     async def halt(self, reason: str = "") -> dict[str, Any]:
         reason = (reason or "").strip()[:200] or "halted from the console"
@@ -730,25 +760,32 @@ class ConsoleService:
     # ------------------------------------------------------------------ signal analysis
     async def analysed_signals(self, limit: int = 2000, **filters: Any) -> list[dict[str, Any]]:
         """Signals (newest first) with what the price did afterwards: ``ref``, ``returns``, ``edge``."""
-        rows = await self.signals(limit=limit, **filters)
-        groups: dict[tuple[str, str], float] = {}
+        default_tf = {symbol: self.timeframe_for(symbol).value for symbol in self.engine.symbols}
+        return await self._db(self._analyse, default_tf, limit=limit, **filters)
+
+    def _analyse(self, default_tf: dict[str, str], **filters: Any) -> list[dict[str, Any]]:
+        """Runs in a worker thread: thousands of signals would stall the engine's event loop."""
+        rows = self.store.signals(**filters)
         for r in rows:
-            r["timeframe"] = r.get("timeframe") or self.timeframe_for(r["symbol"]).value
-            key = (r["symbol"], r["timeframe"])
-            groups[key] = min(groups.get(key, r["ts"]), r["ts"])
-        series: dict[tuple[str, str], tuple[list[float], list[float]]] = {}
-        for (symbol, tf), first in groups.items():
-            bar_rows = await self._db(self.store.bars, symbol, tf, since=first - Timeframe(tf).seconds, limit=1_000_000)
-            series[(symbol, tf)] = ([b["start"] for b in bar_rows], [b["close"] for b in bar_rows])
-        for r in rows:
-            times, closes = series[(r["symbol"], r["timeframe"])]
-            r.update(analytics.forward_returns(r["kind"], r["ts"], times, closes))
+            r["timeframe"] = r.get("timeframe") or default_tf.get(r["symbol"], Timeframe.M1.value)
+            self._add_returns(r)
         return rows
+
+    def _add_returns(self, r: dict[str, Any]) -> None:
+        """What the price did after one signal; reads only the bars that answer it."""
+        seconds = Timeframe(r["timeframe"]).seconds
+        bars = self.store.closes_around(r["symbol"], r["timeframe"], r["ts"], seconds, max(analytics.HORIZONS))
+        r.update(analytics.forward_returns(r["kind"], r["ts"], [b[0] for b in bars], [b[1] for b in bars]))
 
     async def signal_report(self, **filters: Any) -> dict[str, Any]:
         rows = await self.analysed_signals(**filters)
+        trips = (await self.trade_report())["trips"]
+        facets = await self._db(self.store.signal_facets)
+        return await asyncio.to_thread(self._summarise, rows, trips, facets)
+
+    @staticmethod
+    def _summarise(rows: list[dict[str, Any]], trips: list[dict[str, Any]], facets: dict[str, Any]) -> dict[str, Any]:
         by_strategy = analytics.signal_stats(rows)
-        trips = await self.trips()
         trade_stats = analytics.group_stats(trips, "strategy")
         for name, g in by_strategy.items():
             g["trades"] = trade_stats.get(name)
@@ -764,21 +801,37 @@ class ConsoleService:
             "overall": overall,
             "by_strategy": by_strategy,
             "horizons": list(analytics.HORIZONS),
-            "facets": await self._db(self.store.signal_facets),
+            "facets": facets,
         }
 
-    async def trips(self, symbol: str | None = None) -> list[dict[str, Any]]:
-        """Round trips built from every stored fill, oldest first."""
-        return analytics.round_trips(await self._db(self.store.fills, symbol=symbol))
+    def _trips(self, symbol: str | None = None) -> list[dict[str, Any]]:
+        """Round trips on every account, oldest first. Reads the database: call it in a worker thread."""
+        trips = analytics.round_trips(self.store.fills(symbol=symbol))
+        for t in trips:
+            run_id = t["book"][1]  # set for an in-memory broker only: its positions end with the run
+            t["run_ended"] = t["open"] and run_id not in ("", self.run_id)
+        return trips
 
     async def trade_report(self) -> dict[str, Any]:
-        trips = await self.trips()
-        return {
-            "trips": trips[::-1],
-            "stats": analytics.trip_stats(trips),
-            "by_symbol": analytics.group_stats(trips, "symbol"),
-            "by_strategy": analytics.group_stats(trips, "strategy"),
-        }
+        """Trades of one account: the connected one, else the one that traded last. Money of different
+        accounts is never added up: one may be pretend money, or another currency."""
+        b = self.engine.broker
+        connected = account_key(b.name, b.paper) if b else None
+
+        def report() -> dict[str, Any]:
+            every = self._trips()
+            account = connected or (every[-1]["account"] if every else None)
+            trips = [t for t in every if t["account"] == account]
+            return {
+                "account": _account_label(account),
+                "elsewhere": len(every) - len(trips),
+                "trips": trips[::-1],
+                "stats": analytics.trip_stats(trips),
+                "by_symbol": analytics.group_stats(trips, "symbol"),
+                "by_strategy": analytics.group_stats(trips, "strategy"),
+            }
+
+        return await self._db(report)
 
     async def signal_detail(self, signal_id: str) -> dict[str, Any] | None:
         row = await self._db(self.store.signal, signal_id)
@@ -786,14 +839,7 @@ class ConsoleService:
             return None
         tf = Timeframe(row.get("timeframe") or self.timeframe_for(row["symbol"]).value)
         row["timeframe"] = tf.value
-        bar_rows = await self._db(
-            self.store.bars, row["symbol"], tf.value, since=row["ts"] - tf.seconds, limit=1_000_000
-        )
-        row.update(
-            analytics.forward_returns(
-                row["kind"], row["ts"], [b["start"] for b in bar_rows], [b["close"] for b in bar_rows]
-            )
-        )
+        await self._db(self._add_returns, row)
         outcomes = await self._db(self.store.outcomes, signal_id)
         order = updates = quality = None
         if row.get("client_order_id"):
@@ -804,9 +850,9 @@ class ConsoleService:
                 order["side"], order["avg_fill_price"], row["ref"], row["ts"], order["ts"], tf.seconds
             )
         trip = None
-        for t in await self.trips(row["symbol"]):
-            if t["entry_ts"] == row["ts"] or t["exit_ts"] == row["ts"]:
-                trip = {**t, "role": "opened" if t["entry_ts"] == row["ts"] else "closed"}
+        for t in await self._db(self._trips, row["symbol"]):
+            if signal_id in (t["entry_signal_id"], t["exit_signal_id"]):
+                trip = {**t, "role": "opened" if t["entry_signal_id"] == signal_id else "closed"}
         return {
             "signal": row,
             "outcomes": outcomes,
@@ -977,6 +1023,13 @@ def chart_markers(
             }
         )
     return sorted(out, key=lambda m: (m["time"], m["type"]))
+
+
+def _account_label(account: str | None) -> str:
+    broker, _, paper = (account or "").partition(":")
+    if broker in IN_MEMORY_BROKERS:
+        return "the built-in paper broker (pretend money)"
+    return f"{broker} ({'live' if paper == '0' else 'paper or demo'} account)" if broker else ""
 
 
 def _sentence(text: str) -> str:

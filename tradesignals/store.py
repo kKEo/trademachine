@@ -138,6 +138,10 @@ MIGRATIONS = [
 ]
 
 
+#: Brokers that live in the engine's memory: every run starts with a new, empty account.
+IN_MEMORY_BROKERS = frozenset({"paper"})
+
+
 def to_epoch(dt: datetime) -> float:
     return dt.timestamp()
 
@@ -430,14 +434,36 @@ class Store:
     def fills(self, symbol: str | None = None, since: float | None = None) -> list[dict[str, Any]]:
         """Orders with a filled quantity, oldest first: the input for P&L and round-trip analytics.
 
-        Each row also carries the causing signal's time, strategy and kind (None for manual orders).
+        Each row also carries the causing signal's time, strategy and kind (None for manual orders),
+        the ``account`` it belongs to (broker, and paper or live) and the ``book`` its position is
+        kept in: the account, or for an in-memory broker the account of that one run.
         """
         where, params = _filters({"o.symbol=?": symbol}, {"o.ts>=?": since}, extra="o.filled_qty > 0")
-        return self._all(
-            "SELECT o.*, s.ts AS signal_ts, s.strategy AS strategy, s.kind AS signal_kind FROM orders o "
-            f"LEFT JOIN signals s ON s.id = o.signal_id {where} ORDER BY o.ts, o.rowid",
+        rows = self._all(
+            "SELECT o.*, s.ts AS signal_ts, s.strategy AS strategy, s.kind AS signal_kind, r.paper AS paper "
+            "FROM orders o LEFT JOIN signals s ON s.id = o.signal_id LEFT JOIN runs r ON r.id = o.run_id "
+            f"{where} ORDER BY o.ts, o.rowid",
             params,
         )
+        for row in rows:
+            row["account"] = account_key(row["source"], row["paper"])
+            row["book"] = (row["account"], row["run_id"] if row["source"] in IN_MEMORY_BROKERS else "")
+        return rows
+
+    def closes_around(self, symbol: str, timeframe: str, ts: float, seconds: int, after: int) -> list[tuple]:
+        """``(start, close)`` of the bar that holds ``ts`` and of the ``after`` bars that follow it.
+
+        Empty when that bar is not stored: an older price would be a wrong reference.
+        """
+        key = "SELECT start, close FROM bars WHERE symbol=? AND timeframe=? AND "
+        with self._lock:
+            ref = self._db.execute(
+                key + "start<=? AND start>? ORDER BY start DESC LIMIT 1", (symbol, timeframe, ts, ts - seconds)
+            ).fetchone()
+            if ref is None:
+                return []
+            later = self._db.execute(key + "start>? ORDER BY start LIMIT ?", (symbol, timeframe, ts, after)).fetchall()
+        return [tuple(ref), *map(tuple, later)]
 
     def bars(
         self,
@@ -452,9 +478,16 @@ class Store:
         rows = self._all(f"SELECT * FROM bars {where} ORDER BY start DESC LIMIT ?", (*params, limit))
         return rows[::-1]
 
-    def equity(self, since: float | None = None, limit: int = 5000, run_id: str | None = None) -> list[dict[str, Any]]:
+    def equity(
+        self,
+        since: float | None = None,
+        limit: int = 5000,
+        run_id: str | None = None,
+        broker: str | None = None,
+        paper: bool | None = None,
+    ) -> list[dict[str, Any]]:
         """The newest ``limit`` snapshots that carry an equity value, oldest first (without positions)."""
-        where, params = _filters({"run_id=?": run_id}, {"ts>=?": since}, extra="equity IS NOT NULL")
+        where, params = _account_filters(since, run_id, broker, paper)
         rows = self._all(
             f"SELECT ts, run_id, equity, cash, buying_power, currency FROM equity_snapshots {where} "
             "ORDER BY ts DESC, id DESC LIMIT ?",
@@ -467,11 +500,12 @@ class Store:
         row = self._one(f"SELECT MAX(equity) AS peak FROM equity_snapshots {where}", params)
         return row["peak"] if row else None
 
-    def equity_first(self, since: float) -> float | None:
-        """The first equity value recorded at or after ``since``."""
-        row = self._one(
-            "SELECT equity FROM equity_snapshots WHERE ts>=? AND equity IS NOT NULL ORDER BY ts, id LIMIT 1", (since,)
-        )
+    def equity_first(
+        self, since: float, run_id: str | None = None, broker: str | None = None, paper: bool | None = None
+    ) -> float | None:
+        """The first equity value recorded at or after ``since``, on one account when ``broker`` is given."""
+        where, params = _account_filters(since, run_id, broker, paper)
+        row = self._one(f"SELECT equity FROM equity_snapshots {where} ORDER BY ts, id LIMIT 1", params)
         return row["equity"] if row else None
 
     def last_snapshot(self) -> dict[str, Any] | None:
@@ -529,6 +563,26 @@ def _filters(
             clauses.append(clause)
             params.append(value)
     return ("WHERE " + " AND ".join(clauses)) if clauses else "", params
+
+
+def account_key(broker: str, paper: Any) -> str:
+    """One broker can hold two accounts: the same adapter trades paper and live."""
+    return f"{broker}:{'' if paper is None else int(paper)}"
+
+
+def _account_filters(
+    since: float | None, run_id: str | None, broker: str | None, paper: bool | None
+) -> tuple[str, list[Any]]:
+    """WHERE for equity snapshots that carry a value, optionally of one run or one broker account."""
+    return _filters(
+        {
+            "run_id=?": run_id,
+            "run_id IN (SELECT id FROM runs WHERE broker=?)": broker,
+            "run_id IN (SELECT id FROM runs WHERE paper=?)": None if paper is None else int(paper),
+        },
+        {"ts>=?": since},
+        extra="equity IS NOT NULL",
+    )
 
 
 class StoreWriter:
