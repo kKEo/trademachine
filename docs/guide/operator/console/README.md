@@ -14,13 +14,13 @@ tradesignals --data alpaca --broker paper --symbols AAPL,MSFT --execute --consol
 # console: http://127.0.0.1:8788 (read-only, CONSOLE_TOKEN not set)
 ```
 
-`--console` starts an HTTP server on `127.0.0.1` inside the engine process and turns persistence on (`data/tradesignals.db` unless `--db` or `TRADESIGNALS_DB` names another file). Without `CONSOLE_TOKEN` the console can only show things. To enable actions, put a long random value in `.env` and restart:
+`--console` starts an HTTP server on `127.0.0.1` inside the engine process and turns persistence on (`data/tradesignals.db` unless `--db` or `TRADESIGNALS_DB` names another file). Without `CONSOLE_TOKEN` the console can only show things. To enable actions, generate a long random value:
 
 ```bash
-CONSOLE_TOKEN=$(python3 -c "import secrets; print(secrets.token_urlsafe(32))")
+python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
-then type that value into the "Console token" box at the bottom of the menu. The browser keeps it in a cookie until you choose "Lock actions".
+Put the printed value after `CONSOLE_TOKEN=` in `.env` (the file is not a shell script, so a `$(...)` in it is not run), restart, then type that value into the "Console token" box at the bottom of the menu. The browser keeps it in a cookie until you choose "Lock actions".
 
 To try the console without any account or network, run the demo: a synthetic market, two strategies and the in-memory paper broker.
 

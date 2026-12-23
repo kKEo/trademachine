@@ -3,79 +3,345 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>tradesignals documentation</title>
-  <meta name="description" content="Guides for the tradesignals trade-signal engine: a user quick start, an operator and developer reference, and a tester guide.">
+  <title>tradesignals: trading signals for a few US stocks, on your own computer</title>
+  <meta name="description" content="Install tradesignals, try it on a made-up market, then watch real prices and trade pretend money. A step-by-step tutorial and the full guides.">
+  <meta property="og:title" content="tradesignals">
+  <meta property="og:description" content="Watch a few US stocks and be told when a trading rule says get in or get out. Free, local, and it sends no orders unless you ask.">
   <style>
+    /* Same palette and type as the admin console, so the page and the program look related. */
     :root {
-      --bg: #f7f8fa; --fg: #1f2937; --muted: #5b6472; --card: #ffffff; --line: #d9dee5;
-      --accent: #2563eb; --tag: #e8f0fe; --tag-fg: #1e40af;
+      color-scheme: light;
+      --bg: #eef1f4; --panel: #fbfcfd; --raise: #e3e9ef; --line: #d3dae2;
+      --ink: #17202a; --muted: #526072; --up: #14795f; --warn: #8f6200; --sel: #1f62b8; --held: #14795f1c;
+      --text: "Avenir Next", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+      --figures: "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", "Avenir Next", system-ui, sans-serif;
+      --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #0f1419; --fg: #e6e9ef; --muted: #9aa4b2; --card: #171d26; --line: #2a3340;
-        --accent: #7aa2ff; --tag: #1d2a44; --tag-fg: #c7d6ff;
+        color-scheme: dark;
+        --bg: #18212b; --panel: #1f2a36; --raise: #2a3949; --line: #35455a;
+        --ink: #e7ecf1; --muted: #a0afc0; --up: #5cc8a8; --warn: #edb95e; --sel: #86b7f2; --held: #5cc8a81f;
       }
     }
-    * { box-sizing: border-box; }
-    body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-    main { max-width: 1040px; margin: 0 auto; padding: 48px 16px 24px; }
-    h1 { font-size: 2rem; margin: 0 0 8px; }
-    .lede { color: var(--muted); font-size: 1.1rem; margin: 0 0 32px; max-width: 70ch; }
-    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
-    .card { display: block; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px 16px; color: inherit; text-decoration: none; transition: border-color .15s, transform .15s; }
-    .card:hover, .card:focus-visible { border-color: var(--accent); transform: translateY(-2px); outline: none; }
-    .tag { display: inline-block; font-size: .75rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; background: var(--tag); color: var(--tag-fg); border-radius: 999px; padding: 2px 10px; margin-bottom: 10px; }
-    .card h2 { margin: 0 0 8px; font-size: 1.25rem; }
-    .card p { margin: 0 0 12px; color: var(--muted); }
-    .card ul { margin: 0; padding-left: 18px; }
-    .card li { margin: 2px 0; }
-    footer { max-width: 1040px; margin: 0 auto; padding: 24px 16px 40px; color: var(--muted); font-size: .9rem; border-top: 1px solid var(--line); }
-    footer a { color: var(--accent); }
-    .warn { margin: 32px 0 0; padding: 12px 16px; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; background: var(--card); }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-padding-top: 1.5rem; }
+    #tutorial { scroll-margin-top: -3rem; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 1.0625rem/1.6 var(--text); }
+    .wrap { max-width: 72rem; margin-inline: auto; padding-inline: 1.5rem; }
+    a { color: var(--sel); text-underline-offset: .2em; }
+    a:focus-visible, button:focus-visible, pre:focus-visible, summary:focus-visible { outline: 3px solid var(--sel); outline-offset: 2px; }
+    h1, h2, h3 { font-family: var(--figures); font-weight: 600; line-height: 1.15; text-wrap: balance; }
+    h2 { font-size: 2.1rem; margin: 0 0 .75rem; }
+    h3 { font-size: 1.5rem; margin: 0 0 .75rem; }
+    p, ul, ol, dl { max-width: 68ch; }
+    p { margin: 0 0 1rem; }
+    code { font: .9em var(--mono); background: var(--raise); padding: .1em .35em; border-radius: 3px; overflow-wrap: anywhere; }
+    .skip { position: absolute; left: -99rem; }
+    .skip:focus { left: 1rem; top: 1rem; background: var(--panel); padding: .5rem 1rem; }
+
+    .top { display: flex; flex-wrap: wrap; gap: .5rem 1.75rem; align-items: baseline; padding-top: 1.25rem; padding-bottom: 1.25rem; }
+    .top strong { font: 600 1.5rem var(--figures); margin-right: auto; }
+    .top a { color: var(--ink); text-decoration: none; }
+    .top a:hover { text-decoration: underline; }
+
+    .hero { padding-top: 1.75rem; }
+    .hero h1 { font-size: clamp(2.3rem, 5vw, 3.6rem); letter-spacing: -.01em; max-width: 30ch; margin: 0 0 1.25rem; }
+    .hero p { font-size: 1.2rem; max-width: 66ch; }
+    .go { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; align-items: center; margin: 1.75rem 0 0; }
+    .button { background: var(--sel); color: var(--panel); padding: .7rem 1.25rem; border-radius: 5px; text-decoration: none; font-weight: 600; }
+    .button:hover { filter: brightness(1.1); }
+
+    .chart { margin: 2.5rem 0 0; border-block: 1px solid var(--line); background: var(--panel); }
+    .chart svg { display: block; width: 100%; height: auto; }
+    .chart polyline { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+    .price { stroke: var(--muted); stroke-width: 1.25; opacity: .75; }
+    .fast { stroke: var(--sel); stroke-width: 2.5; }
+    .slow { stroke: var(--warn); stroke-width: 2.5; }
+    .held { fill: var(--held); }
+    .mark line { stroke: currentColor; stroke-dasharray: 3 4; }
+    .mark circle { fill: currentColor; }
+    .mark text { fill: currentColor; font: 600 22px var(--figures); }
+    .mark.long { color: var(--up); }
+    .mark.flat { color: var(--muted); }
+    .caption { color: var(--muted); font-size: .95rem; margin: .9rem 0 0; max-width: 80ch; }
+    .key { display: inline-block; width: 1.4em; height: 3px; vertical-align: .28em; margin-right: .3em; }
+
+    section { padding-top: 4.5rem; }
+
+    /* The stripe is the console's: it says what the program may do at that point. */
+    .tutorial { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: 3rem; align-items: start; }
+    .toc { position: sticky; top: 1.5rem; font-size: .98rem; }
+    .toc ol { list-style: none; margin: 0; padding: 0; }
+    .toc a { display: block; padding: .35rem 0 .35rem .9rem; border-left: 5px solid var(--muted); color: var(--ink); text-decoration: none; }
+    .toc a.pretend { border-color: var(--sel); }
+    .toc a:hover { background: var(--raise); }
+    .toc p { color: var(--muted); font-size: .9rem; margin: 1rem 0 0; }
+    .stripe { display: inline-block; width: 5px; height: 1em; background: var(--muted); vertical-align: -.12em; margin-right: .5em; }
+    .stripe.pretend { background: var(--sel); }
+    .steps { list-style: none; margin: 0; padding: 0; max-width: none; }
+    .steps > li { border-left: 5px solid var(--muted); padding: 0 0 3rem 1.75rem; }
+    .steps > li.pretend { border-color: var(--sel); }
+    .steps > li:last-child { padding-bottom: .5rem; }
+    .steps ul, .steps li ol { padding-left: 1.2rem; margin: 0 0 1rem; }
+    .steps ul { list-style: disc; }
+    .steps li li { margin-bottom: .4rem; }
+
+    .cmd { position: relative; margin: 0 0 1rem; max-width: 52rem; }
+    pre { margin: 0; padding: .9rem 1rem; overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; font: .875rem/1.6 var(--mono); }
+    pre code { font: inherit; background: none; padding: 0; overflow-wrap: normal; }
+    .cmd pre { padding-right: 5rem; }
+    .cmd button { position: absolute; top: .5rem; right: .5rem; font: 600 .85rem var(--text); color: var(--ink); background: var(--raise); border: 1px solid var(--line); border-radius: 4px; padding: .25rem .6rem; cursor: pointer; }
+    .out { max-width: 52rem; margin: 0 0 1rem; }
+    .out figcaption { color: var(--muted); font-size: .92rem; margin-bottom: .3rem; }
+    .out pre { background: none; border-style: dashed; color: var(--muted); }
+    .out b { color: var(--ink); font-weight: 600; }
+    .note { border: 1px solid var(--line); background: var(--panel); border-radius: 5px; padding: .8rem 1rem; max-width: 52rem; }
+    .note.care { border-color: var(--warn); }
+    details { max-width: 52rem; margin: 0 0 1rem; }
+    summary { cursor: pointer; font-weight: 600; }
+    details > :not(summary) { margin-top: .6rem; }
+    .shot { margin: 1.25rem 0; }
+    .shot img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 5px; display: block; }
+    .shot figcaption { color: var(--muted); font-size: .95rem; margin-top: .5rem; max-width: 75ch; }
+
+    .scroll { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; max-width: 60rem; }
+    th, td { text-align: left; vertical-align: top; padding: .8rem 1.25rem .8rem 0; border-bottom: 1px solid var(--line); }
+    thead th { font-weight: 600; color: var(--muted); }
+    tbody th { font-weight: 600; width: 38%; }
+    .limits { max-width: 68ch; padding-left: 1.2rem; }
+    .limits li { margin-bottom: .5rem; }
+    footer { margin-top: 5rem; border-top: 1px solid var(--line); color: var(--muted); padding: 1.5rem 0 3rem; font-size: .95rem; }
+
+    @media (max-width: 56rem) {
+      .tutorial { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+      .toc { position: static; }
+      .hero { padding-top: 1rem; }
+      .steps > li { padding-left: 1.1rem; }
+      .top strong { width: 100%; }
+      /* A phone shows the first two signals at a readable size instead of all four too small. */
+      .chart { overflow: hidden; }
+      pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+      .cmd pre { padding: 2.9rem 1rem .9rem; }
+      .chart svg { width: max(100%, 46rem); }
+    }
   </style>
 </head>
 <body>
-  <main>
-    <h1>tradesignals</h1>
-    <p class="lede">A provider-agnostic trade-signal engine for Alpaca and XTB. It watches prices, turns them into bars, asks a strategy for a signal, and only sends orders when you say so. Signal-only by default; paper and demo accounts by default.</p>
+<a class="skip" href="#tutorial">Skip to the tutorial</a>
+<header class="wrap top">
+  <strong>tradesignals</strong>
+  <a href="#tutorial">Tutorial</a>
+  <a href="user/">User guide</a>
+  <a href="operator/">Operator guide</a>
+  <a href="tester/">Tester guide</a>
+  <a href="https://github.com/kKEo/trademachine">Source on GitHub</a>
+</header>
 
-    <div class="cards">
-      <a class="card" href="user/">
-        <div class="tag">For everyone</div>
-        <h2>User guide</h2>
-        <p>Get a first run going on a paper account in about 15 minutes and learn to read what the program prints.</p>
-        <ul>
-          <li>Quick start, everyday use, reading the output</li>
-          <li>What the two strategies do, in plain words</li>
-          <li>Trust and safety, FAQ, glossary</li>
-        </ul>
-      </a>
-      <a class="card" href="operator/">
-        <div class="tag">For operators</div>
-        <h2>Operator guide</h2>
-        <p>How the engine works inside, every setting and flag with its default, how to run and watch it, and what is still missing.</p>
-        <ul>
-          <li>Architecture, data flow, execution and risk</li>
-          <li>Install, configuration and command reference</li>
-          <li>Monitoring, safety controls, runbook, known gaps</li>
-        </ul>
-      </a>
-      <a class="card" href="tester/">
-        <div class="tag">For testers</div>
-        <h2>Tester guide</h2>
-        <p>How every change is checked: running the suite, what blocks a merge, how to add tests and how to probe by hand.</p>
-        <ul>
-          <li>Running the tests and what is tested where</li>
-          <li>Gates and CI, test debt</li>
-          <li>Adding tests, exploratory sessions</li>
-        </ul>
-      </a>
+<main>
+  <div class="wrap hero">
+    <h1>Know when a trading rule says get in, and when it says get out</h1>
+    <p>tradesignals watches a few US stocks from your own computer and tells you when a simple rule changes its mind. It only reports, unless you ask it to trade, and then it starts with pretend money.</p>
+    <p class="go"><a class="button" href="#tutorial">Start the tutorial</a> <a href="#demo">Try the demo without an account</a></p>
+  </div>
+  <figure class="chart">
+    <svg viewBox="0 0 1200 340" role="img" aria-labelledby="chart-t chart-d">
+    <title id="chart-t">Prices, two moving averages and the signals between them</title>
+    <desc id="chart-d">A price line with a 10-bar and a 30-bar average. Each time the short average crosses above the long one a marker says long; each time it falls below, a marker says flat. While long, the area is shaded.</desc>
+    <rect class="held" x="40.3" y="0" width="370.5" height="340"/>
+    <rect class="held" x="789.3" y="0" width="265.8" height="340"/>
+    <polyline class="slow" points="0.0,279.9 8.1,281.5 16.1,283.1 24.2,284.5 32.2,285.2 40.3,285.4 48.3,285.6 56.4,285.3 64.4,285.2 72.5,284.7 80.5,283.5 88.6,281.3 96.6,278.7 104.7,275.9 112.8,272.6 120.8,268.7 128.9,264.2 136.9,259.4 145.0,254.6 153.0,249.7 161.1,244.2 169.1,238.8 177.2,233.1 185.2,226.7 193.3,219.8 201.3,212.5 209.4,205.0 217.4,197.0 225.5,189.1 233.6,181.4 241.6,174.2 249.7,166.6 257.7,159.2 265.8,151.6 273.8,144.7 281.9,138.2 289.9,131.9 298.0,126.0 306.0,119.9 314.1,114.2 322.1,108.5 330.2,103.4 338.3,98.5 346.3,93.9 354.4,89.7 362.4,86.1 370.5,83.3 378.5,80.8 386.6,78.8 394.6,76.7 402.7,74.5 410.7,72.8 418.8,71.5 426.8,71.2 434.9,71.6 443.0,72.8 451.0,74.5 459.1,76.8 467.1,79.5 475.2,82.3 483.2,85.4 491.3,89.5 499.3,93.3 507.4,97.8 515.4,102.1 523.5,106.7 531.5,111.3 539.6,115.6 547.7,119.9 555.7,124.5 563.8,129.5 571.8,134.4 579.9,140.1 587.9,146.0 596.0,152.2 604.0,158.1 612.1,163.9 620.1,169.9 628.2,175.2 636.2,180.8 644.3,186.7 652.3,192.6 660.4,198.2 668.5,203.4 676.5,208.5 684.6,213.1 692.6,217.7 700.7,222.0 708.7,226.1 716.8,230.3 724.8,233.7 732.9,236.5 740.9,239.1 749.0,241.7 757.0,243.7 765.1,245.0 773.2,245.6 781.2,246.2 789.3,246.2 797.3,246.0 805.4,245.9 813.4,245.2 821.5,243.5 829.5,241.4 837.6,238.8 845.6,235.8 853.7,232.9 861.7,229.5 869.8,226.1 877.9,222.0 885.9,217.6 894.0,213.4 902.0,209.4 910.1,205.3 918.1,201.4 926.2,197.2 934.2,192.5 942.3,187.3 950.3,181.9 958.4,176.5 966.4,171.2 974.5,166.4 982.6,161.8 990.6,157.8 998.7,154.3 1006.7,151.2 1014.8,148.2 1022.8,145.7 1030.9,143.6 1038.9,141.7 1047.0,139.8 1055.0,138.5 1063.1,138.1 1071.1,138.4 1079.2,138.9 1087.2,139.5 1095.3,140.1 1103.4,140.6 1111.4,141.5 1119.5,143.1 1127.5,145.1 1135.6,147.0 1143.6,149.3 1151.7,151.5 1159.7,154.1 1167.8,157.1 1175.8,160.5 1183.9,164.8 1191.9,169.2 1200.0,173.7"/>
+    <polyline class="fast" points="0.0,299.7 8.1,298.1 16.1,296.6 24.2,293.0 32.2,289.0 40.3,283.8 48.3,279.2 56.4,273.7 64.4,268.9 72.5,263.2 80.5,258.0 88.6,251.2 96.6,243.1 104.7,235.4 112.8,227.6 120.8,220.6 128.9,211.7 136.9,202.1 145.0,191.8 153.0,183.1 161.1,175.0 169.1,167.1 177.2,159.5 185.2,151.6 193.3,142.8 201.3,133.1 209.4,124.2 217.4,115.2 225.5,106.7 233.6,98.0 241.6,89.6 249.7,81.4 257.7,74.9 265.8,68.0 273.8,63.7 281.9,61.0 289.9,59.9 298.0,60.6 306.0,61.1 314.1,61.5 322.1,60.8 330.2,61.6 338.3,61.0 346.3,62.0 354.4,62.5 362.4,64.3 370.5,65.6 378.5,66.5 386.6,68.6 394.6,70.5 402.7,73.2 410.7,75.4 418.8,78.7 426.8,83.6 434.9,88.7 443.0,93.2 451.0,97.8 459.1,103.4 467.1,108.9 475.2,114.8 483.2,122.2 491.3,131.6 499.3,140.2 507.4,147.7 515.4,155.0 523.5,162.6 531.5,170.4 539.6,176.9 547.7,182.3 555.7,188.3 563.8,193.0 571.8,196.3 579.9,201.4 587.9,206.8 596.0,212.9 604.0,218.6 612.1,223.4 620.1,229.4 628.2,234.4 636.2,239.4 644.3,244.8 652.3,249.8 660.4,252.8 668.5,255.6 676.5,257.6 684.6,258.0 692.6,259.2 700.7,259.7 708.7,261.5 716.8,263.4 724.8,263.4 732.9,263.4 740.9,263.1 749.0,262.7 757.0,260.8 765.1,258.3 773.2,254.3 781.2,249.4 789.3,242.7 797.3,235.2 805.4,229.6 813.4,222.4 821.5,214.7 829.5,205.9 837.6,198.2 845.6,191.0 853.7,185.1 861.7,179.3 869.8,174.1 877.9,167.5 885.9,159.9 894.0,154.2 902.0,150.3 910.1,147.4 918.1,145.2 926.2,142.4 934.2,138.1 942.3,133.2 950.3,129.1 958.4,126.8 966.4,124.0 974.5,122.5 982.6,120.5 990.6,120.1 998.7,119.5 1006.7,120.2 1014.8,121.5 1022.8,124.5 1030.9,127.8 1038.9,130.8 1047.0,135.4 1055.0,138.7 1063.1,143.5 1071.1,147.6 1079.2,151.9 1087.2,156.0 1095.3,160.6 1103.4,164.2 1111.4,167.8 1119.5,171.7 1127.5,175.9 1135.6,179.9 1143.6,183.8 1151.7,186.9 1159.7,190.8 1167.8,195.1 1175.8,199.5 1183.9,205.8 1191.9,212.1 1200.0,218.7"/>
+    <polyline class="price" points="0.0,281.4 8.1,285.1 16.1,286.0 24.2,272.7 32.2,258.9 40.3,252.3 48.3,250.7 56.4,248.8 64.4,254.4 72.5,241.2 80.5,230.0 88.6,217.4 96.6,205.0 104.7,195.0 112.8,181.4 120.8,181.8 128.9,161.6 136.9,153.0 145.0,151.9 153.0,153.5 161.1,149.5 169.1,138.3 177.2,129.2 185.2,115.2 193.3,94.2 201.3,84.7 209.4,72.7 217.4,63.1 225.5,66.2 233.6,66.7 241.6,65.9 249.7,56.3 257.7,64.1 265.8,46.0 273.8,50.8 281.9,57.7 289.9,62.4 298.0,70.4 306.0,70.6 314.1,70.9 322.1,59.0 330.2,64.0 338.3,58.5 346.3,56.0 354.4,56.2 362.4,75.2 370.5,75.8 378.5,78.8 386.6,91.4 394.6,90.3 402.7,85.9 410.7,85.9 418.8,91.5 426.8,105.4 434.9,107.3 443.0,119.4 451.0,122.1 459.1,134.7 467.1,146.9 475.2,149.2 483.2,159.4 491.3,180.2 499.3,177.9 507.4,179.8 515.4,180.2 523.5,195.6 531.5,200.6 539.6,199.3 547.7,200.7 555.7,209.0 563.8,206.9 571.8,213.3 579.9,228.6 587.9,233.8 596.0,241.2 604.0,252.9 612.1,248.7 620.1,258.5 628.2,251.5 636.2,258.1 644.3,261.3 652.3,263.2 660.4,259.1 668.5,261.6 676.5,260.7 684.6,257.4 692.6,260.9 700.7,263.7 708.7,268.9 716.8,277.0 724.8,262.0 732.9,263.2 740.9,255.7 749.0,257.6 757.0,241.6 765.1,232.9 773.2,220.0 781.2,215.0 789.3,202.0 797.3,201.8 805.4,206.1 813.4,191.2 821.5,178.7 829.5,169.8 837.6,164.5 845.6,160.9 853.7,161.2 861.7,157.2 869.8,149.4 877.9,135.9 885.9,130.1 894.0,134.8 902.0,139.4 910.1,140.4 918.1,142.9 926.2,132.4 934.2,118.7 942.3,107.7 950.3,108.2 958.4,112.9 966.4,102.8 974.5,119.4 982.6,119.5 990.6,136.2 998.7,137.1 1006.7,140.0 1014.8,131.3 1022.8,138.2 1030.9,140.3 1038.9,143.0 1047.0,149.2 1055.0,152.4 1063.1,167.9 1071.1,176.9 1079.2,179.8 1087.2,181.1 1095.3,177.3 1103.4,174.1 1111.4,176.2 1119.5,181.9 1127.5,191.5 1135.6,192.5 1143.6,206.6 1151.7,207.9 1159.7,218.9 1167.8,224.4 1175.8,221.2 1183.9,236.6 1191.9,239.6 1200.0,247.9"/>
+    <g class="mark long"><line x1="40.3" y1="252.3" x2="40.3" y2="306"/><circle cx="40.3" cy="252.3" r="6"/><text x="40.3" y="326" text-anchor="middle">long</text></g>
+    <g class="mark flat"><line x1="410.7" y1="85.9" x2="410.7" y2="306"/><circle cx="410.7" cy="85.9" r="6"/><text x="410.7" y="326" text-anchor="middle">flat</text></g>
+    <g class="mark long"><line x1="789.3" y1="202.0" x2="789.3" y2="306"/><circle cx="789.3" cy="202.0" r="6"/><text x="789.3" y="326" text-anchor="middle">long</text></g>
+    <g class="mark flat"><line x1="1055.0" y1="152.4" x2="1055.0" y2="306"/><circle cx="1055.0" cy="152.4" r="6"/><text x="1055.0" y="326" text-anchor="middle">flat</text></g>
+    </svg>
+  </figure>
+  <div class="wrap">
+    <p class="caption"><span class="key" style="background:var(--sel)"></span>average of the last 10 minutes, <span class="key" style="background:var(--warn)"></span>average of the last 30. The default rule says <b>long</b> (get in) when the first rises above the second and <b>flat</b> (get out) when it falls back. The prices here are made up; the four signals are what the program really answered to them. It can be wrong, and on choppy days it often is.</p>
+  </div>
+
+  <section class="wrap" id="tutorial" aria-labelledby="h-tutorial">
+    <h2 id="h-tutorial">Getting started</h2>
+    <p>About 20 minutes, in seven steps. The first two need no account at all. You type commands into a terminal; no programming is involved.</p>
+    <div class="tutorial">
+      <nav class="toc" aria-label="Tutorial steps">
+        <ol>
+          <li><a href="#install">1. Install it</a></li>
+          <li><a class="pretend" href="#demo">2. Try the demo</a></li>
+          <li><a href="#keys">3. Get free price data</a></li>
+          <li><a href="#configure">4. Save your keys</a></li>
+          <li><a href="#watch">5. Watch real prices</a></li>
+          <li><a class="pretend" href="#trade">6. Trade pretend money</a></li>
+          <li><a href="#stop">7. Stop, and look back</a></li>
+        </ol>
+        <p><span class="stripe"></span>no orders in this step</p>
+        <p style="margin-top:.3rem"><span class="stripe pretend"></span>orders with pretend money</p>
+      </nav>
+
+      <ol class="steps">
+        <li id="install">
+          <h3>1. Install it</h3>
+          <p>You need a Mac or Linux computer with Python 3.11 or newer and git. On Windows, use <a href="https://learn.microsoft.com/windows/wsl/install">WSL</a>. Check what you have:</p>
+          <div class="cmd"><pre><code>python3 --version
+git --version</code></pre></div>
+          <p>Then download the program and install it into its own folder, so it cannot disturb anything else on your computer:</p>
+          <div class="cmd"><pre><code>git clone https://github.com/kKEo/trademachine.git
+cd trademachine
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[alpaca,console,tui]"</code></pre></div>
+          <p>The last command takes a minute or two. Check that it worked:</p>
+          <div class="cmd"><pre><code>tradesignals --version</code></pre></div>
+          <figure class="out"><figcaption>You should see</figcaption><pre>tradesignals 0.1.0</pre></figure>
+          <p class="note"><b>Each time you open a new terminal,</b> go back to the folder with <code>cd trademachine</code> and run <code>source .venv/bin/activate</code> first. Without it the terminal answers "command not found".</p>
+        </li>
+
+        <li id="demo" class="pretend">
+          <h3>2. Try the demo</h3>
+          <p>The demo invents a market and trades it with pretend money. It needs no account and no internet connection, and it works at any time of day.</p>
+          <div class="cmd"><pre><code>python scripts/console-demo.py</code></pre></div>
+          <p>Leave it running and open <a href="http://127.0.0.1:8788">http://127.0.0.1:8788</a> in your browser. The page comes from your own computer; nobody else can open it.</p>
+          <figure class="shot">
+            <a href="user/images/console-markets.jpg"><img src="user/images/console-markets.jpg" width="1381" height="755" loading="lazy" alt="The Markets page of the console: a candlestick chart for one stock with two averages, arrows where the rule said long, squares where it said flat, and dots where pretend orders filled."></a>
+            <figcaption>Open Markets and choose a stock. Arrows and squares are signals; dots are orders that filled.</figcaption>
+          </figure>
+          <p>Three things worth finding:</p>
+          <ul>
+            <li><b>Markets</b>, to see the rule at work on a chart.</li>
+            <li><b>Signals</b>, to see how often it was right 1, 5 and 15 bars later.</li>
+            <li><b>Portfolio</b>, to see what each pretend trade made or lost.</li>
+          </ul>
+          <p>When you have seen enough, press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal.</p>
+          <details><summary>The page does not open</summary><p>If the terminal says "address already in use", another program has that door. Choose another number, for example <code>python scripts/console-demo.py --port 8900</code>, and open that address instead.</p></details>
+        </li>
+
+        <li id="keys">
+          <h3>3. Get free price data</h3>
+          <p>Real prices come from Alpaca, a US broker that gives them away with a free practice ("paper") account. You need two codes from it: a key and a secret.</p>
+          <ol>
+            <li>Create an account at <a href="https://app.alpaca.markets">app.alpaca.markets</a>.</li>
+            <li>In the account menu, choose the <b>paper</b> account, not the live one.</li>
+            <li>Find the API keys panel and generate a new key.</li>
+            <li>Copy both codes at once. The secret is shown only this one time; if you lose it, generate a new pair.</li>
+          </ol>
+          <p class="note care"><b>Use paper keys only.</b> This program is a prototype and is not ready for real money. Alpaca changes its pages now and then; if a name differs, look for "paper" and "API keys", or see <a href="https://docs.alpaca.markets/us/docs/paper-trading">Alpaca's own page on paper trading</a>.</p>
+        </li>
+
+        <li id="configure">
+          <h3>4. Save your keys</h3>
+          <p>The program reads its settings from a file called <code>.env</code>. Make one from the example:</p>
+          <div class="cmd"><pre><code>cp .env.example .env</code></pre></div>
+          <p>Open <code>.env</code> in a text editor and fill in the first two lines. Leave the third as it is; it keeps you on the practice account.</p>
+          <figure class="out"><figcaption>The top of the file, once filled in</figcaption><pre>ALPACA_API_KEY=<b>your key</b>
+ALPACA_SECRET_KEY=<b>your secret</b>
+ALPACA_PAPER=true</pre></figure>
+          <p>The file stays on your computer: git is told to ignore it. Never send it to anyone or paste it into a chat.</p>
+          <details><summary>I cannot find the file</summary><p>Names that start with a dot are hidden. On a Mac, <code>open -e .env</code> opens it in TextEdit; on Linux, <code>nano .env</code> opens it in the terminal.</p></details>
+        </li>
+
+        <li id="watch">
+          <h3>5. Watch real prices</h3>
+          <p>Do this while the US market is open: 9:30 to 16:00 in New York, Monday to Friday. Outside those hours no prices arrive.</p>
+          <div class="cmd"><pre><code>tradesignals --data alpaca --symbols AAPL,MSFT</code></pre></div>
+          <figure class="out"><figcaption>What appears (each line also starts with the date and time)</figcaption><pre>warmup sma_cross/AAPL: 93 bars
+warmup sma_cross/MSFT: 93 bars
+alpaca data: feed=iex symbols=['AAPL', 'MSFT']
+<b>engine running:</b> symbols=['AAPL', 'MSFT'] strategies=['sma_cross'] execute=False qty=1.0
+<b>SIGNAL sma_cross AAPL long</b> strength=1.00 fast=184.12 slow=183.90</pre></figure>
+          <ul>
+            <li><b>warmup</b> means it fetched recent history, so the rule can start at once.</li>
+            <li><b>engine running</b> means it is listening. <code>execute=False</code> confirms that it sends no orders.</li>
+            <li><b>SIGNAL</b> is the rule changing its mind: <b>long</b> is get in, <b>flat</b> is get out.</li>
+          </ul>
+          <p>Then you wait. Nothing for an hour is normal. Stop it with <kbd>Ctrl</kbd>+<kbd>C</kbd> whenever you like.</p>
+          <details><summary>It stopped with a message instead</summary><p>The message says what to correct. "Alpaca refused the login" means the keys are wrong or belong to the live account: repeat step 3. More cases are in the <a href="user/faq.html">FAQ</a>.</p></details>
+        </li>
+
+        <li id="trade" class="pretend">
+          <h3>6. Trade pretend money</h3>
+          <p>Now let the program act on its signals. The built-in paper broker is a pretend account inside the program with 100,000 dollars in it; no order leaves your computer.</p>
+          <div class="cmd"><pre><code>tradesignals --data alpaca --broker paper --symbols AAPL,MSFT --execute --console</code></pre></div>
+          <ul>
+            <li><code>--broker paper</code> chooses the pretend account.</li>
+            <li><code>--execute</code> allows orders. Without it nothing is ever sent.</li>
+            <li><code>--console</code> opens the same pages as the demo at <a href="http://127.0.0.1:8788">http://127.0.0.1:8788</a>, this time with real prices, and keeps a record.</li>
+          </ul>
+          <figure class="out"><figcaption>After a signal, an order follows</figcaption><pre>SIGNAL sma_cross AAPL long strength=1.00 fast=184.12 slow=183.90
+<b>ORDER paper buy 1.0000 AAPL -> filled</b> (43adaed3)</pre></figure>
+          <p>It buys one share at a time unless you add <code>--qty</code>. A line that starts with <code>RISK REJECT</code> means a safety limit stopped an order and says which one. Selling what you hold is never blocked.</p>
+          <p>At first the console only shows things. To close a position or halt trading from it, create a password:</p>
+          <div class="cmd"><pre><code>python3 -c "import secrets; print(secrets.token_urlsafe(32))"</code></pre></div>
+          <p>Put what it prints after <code>CONSOLE_TOKEN=</code> in <code>.env</code>, restart the program, and type the same password into the box at the bottom of the console's menu.</p>
+        </li>
+
+        <li id="stop">
+          <h3>7. Stop, and look back</h3>
+          <p><kbd>Ctrl</kbd>+<kbd>C</kbd> stops the program. The pretend account disappears with it, but the record stays: start the command from step 6 again and open Signals to see what the price did after each one.</p>
+          <figure class="shot">
+            <a href="user/images/console-signals.jpg"><img src="user/images/console-signals.jpg" width="1381" height="755" loading="lazy" alt="The Signals page of the console: the share of signals that were correct after 1, 5 and 15 bars, a summary by strategy, and a list of signals with the price move after each."></a>
+            <figcaption>Give it a few days before you judge a rule. Pretend trades fill at an ideal price with no costs, so real results would be worse.</figcaption>
+          </figure>
+          <p>From here:</p>
+          <ul>
+            <li>Try the other rule: add <code>--strategy rsi_reversion</code>. <a href="user/strategies.html">Strategies explained</a> says what each one looks for.</li>
+            <li>Choose other stocks, bar sizes and amounts in <a href="user/everyday-use.html">Everyday use</a>.</li>
+            <li>Read <a href="user/trust-and-safety.html">Trust and safety</a> before you use <code>--broker alpaca</code>, even with your paper account. There a position stays open after you stop the program.</li>
+          </ul>
+        </li>
+      </ol>
     </div>
+  </section>
 
-    <p class="warn">This is a prototype. Keep it on paper or demo accounts; the operator guide lists the gaps that still make it unsuitable for real money.</p>
-  </main>
-  <footer>
-    Source: <a href="https://github.com/OWNER/tradesignals">https://github.com/OWNER/tradesignals</a> (placeholder until the repository is published) &middot; Licence: MIT
-  </footer>
+  <section class="wrap" aria-labelledby="h-limits">
+    <h2 id="h-limits">What it will not do for you</h2>
+    <ul class="limits">
+      <li><b>It does not know the future.</b> The two built-in rules are simple textbook ones. Nothing here is investment advice.</li>
+      <li><b>It does not trade real money by accident.</b> Practice accounts are the default, and a live one is refused without an extra option.</li>
+      <li><b>It does not watch over itself.</b> If the price feed is lost for good it stops, and nothing alerts your phone.</li>
+      <li><b>It cannot test a rule on last year's prices yet.</b></li>
+    </ul>
+  </section>
+
+  <section class="wrap" aria-labelledby="h-guides">
+    <h2 id="h-guides">The full guides</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th scope="col">Read this</th><th scope="col">When you want to</th></tr></thead>
+      <tbody>
+        <tr><th scope="row"><a href="user/">User guide</a></th><td>use the program day to day, understand a line it printed, or fix a problem. No code.</td></tr>
+        <tr><th scope="row"><a href="operator/">Operator guide</a></th><td>look up a setting, run it on a server, add a rule or a broker, or see the list of known gaps.</td></tr>
+        <tr><th scope="row"><a href="tester/">Tester guide</a></th><td>change the code: how it is tested and what a change must pass.</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">A prototype under the MIT licence. Keep it on practice accounts. <a href="https://github.com/kKEo/trademachine">Source code</a> and <a href="https://github.com/kKEo/trademachine/issues">problem reports</a> are on GitHub.</div>
+</footer>
+
+<script>
+  // A Copy button per command. Without scripts the commands can still be selected by hand.
+  document.querySelectorAll(".cmd").forEach(function (box) {
+    if (!navigator.clipboard) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Copy";
+    button.setAttribute("aria-live", "polite");
+    button.addEventListener("click", function () {
+      navigator.clipboard.writeText(box.querySelector("code").textContent).then(
+        function () { button.textContent = "Copied"; },
+        function () { button.textContent = "Select it"; }
+      ).then(function () { setTimeout(function () { button.textContent = "Copy"; }, 2000); });
+    });
+    box.appendChild(button);
+  });
+  document.querySelectorAll("pre").forEach(function (p) { if (p.scrollWidth > p.clientWidth) p.tabIndex = 0; });
+</script>
 </body>
 </html>

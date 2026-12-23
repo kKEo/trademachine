@@ -8,7 +8,7 @@ The documentation is one static landing page plus three GitBook-compatible books
 | [Operator guide](guide/operator/README.md) | people who run, configure or change the engine | [Architecture](guide/operator/internals/architecture.md), [Configuration reference](guide/operator/install/configuration.md) |
 | [Tester guide](guide/tester/README.md) | people checking that a change is safe to merge | [Running the tests](guide/tester/start/running-the-tests.md) |
 
-The landing page is `guide/index.html`; it links the three books and is copied to the root of the published site.
+The home page is `guide/index.html`: a getting-started tutorial and links to the three books. It is copied to the root of the published site, https://kkeo.github.io/trademachine/, together with `guide/404.html`. `docs-check` verifies its links, flags and settings. The chart at the top shows made-up prices with the signals `SmaCross` really gives for them.
 
 Design notes live in the repository root: `CLAUDE.md` holds the architecture rules and the roadmap; the operator guide's [Known gaps and roadmap](guide/operator/develop/known-gaps.md) tracks their status.
 
@@ -17,6 +17,7 @@ Design notes live in the repository root: `CLAUDE.md` holds the architecture rul
 ```bash
 make docs-check              # scripts/docs-check.py: names in the docs must exist in the code and tests; links must resolve
 make docs                    # docs-check, then mdbook build of all three books into site/, plus the landing page
+make docs-site               # the same, then serve the whole site locally, home page included
 make docs-serve BOOK=user    # live preview of one book (user | operator | tester)
 ```
 

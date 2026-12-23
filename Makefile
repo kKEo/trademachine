@@ -7,7 +7,7 @@ DOCS_ROOT := docs/guide
 BOOKS     := user operator tester
 BOOK      ?= user
 
-.PHONY: help test lint format lock lock-upgrade vm-backup docs docs-check docs-serve clean vm-up vm-down vm-ssh vm-tunnel vm-status deploy deploy-check vm-logs vm-restart
+.PHONY: help test lint format lock lock-upgrade vm-backup docs-site docs docs-check docs-serve clean vm-up vm-down vm-ssh vm-tunnel vm-status deploy deploy-check vm-logs vm-restart
 
 help:
 	@echo "make test        run the test suite (pytest -q)"
@@ -17,6 +17,7 @@ help:
 	@echo "make lock-upgrade  move every locked dependency to its newest version"
 	@echo "make docs-check  verify the docs against the code (scripts/docs-check.py)"
 	@echo "make docs        docs-check, then build all books into site/ with mdBook"
+	@echo "make docs-site   build everything and serve it at http://127.0.0.1:8790, home page included"
 	@echo "make docs-serve  serve one book live: make docs-serve BOOK=operator"
 	@echo "make vm-up       create the Linode VM and firewall (terraform apply; billable)"
 	@echo "make vm-down     destroy the VM, its firewall and its database (terraform destroy)"
@@ -58,8 +59,12 @@ docs-check:
 
 docs: docs-check
 	@for b in $(BOOKS); do $(MDBOOK) build $(DOCS_ROOT)/$$b || exit 1; done
-	@mkdir -p site && cp $(DOCS_ROOT)/index.html site/index.html
+	@mkdir -p site && cp $(DOCS_ROOT)/index.html $(DOCS_ROOT)/404.html site/
 	@echo "site/ built: index.html + $(BOOKS)"
+
+docs-site: docs
+	@echo "http://127.0.0.1:8790 (Ctrl+C to stop)"
+	@$(PYTHON) -m http.server 8790 --bind 127.0.0.1 --directory site
 
 docs-serve:
 	$(MDBOOK) serve $(DOCS_ROOT)/$(BOOK) --open

@@ -13,6 +13,8 @@ Provider (Alpaca | XTB | Replay)
 
 ## Documentation
 
+**[Home page and getting-started tutorial](https://kkeo.github.io/trademachine/)**
+
 - [User guide](docs/guide/user/README.md): quick start, everyday use, reading the output, the admin console, safety, FAQ.
 - [Operator guide](docs/guide/operator/README.md): architecture, configuration and command reference, monitoring, runbook, the admin console (architecture, security, API, database), known gaps.
 - [Tester guide](docs/guide/tester/README.md): running the tests, what blocks a merge, adding tests, exploratory sessions.

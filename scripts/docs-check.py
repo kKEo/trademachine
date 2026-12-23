@@ -10,7 +10,9 @@ Checks (all findings are printed as path:line: message; exit 1 when any exist):
   - every `tests/<file>.py::<test>` cited anywhere in the docs exists;
   - each book has README.md, SUMMARY.md and .gitbook.yaml; every SUMMARY target exists; every
     page is listed; every page starts with a single H1 on line 1; relative links, images and
-    anchors resolve inside docs/guide; image alt text is at least 12 characters.
+    anchors resolve inside docs/guide; image alt text is at least 12 characters;
+  - the home page (index.html): links, anchors and images resolve, and every command-line flag,
+    setting, strategy and broker its tutorial names exists.
 
 Usage: python scripts/docs-check.py [--repo-root DIR] [--quiet]
 """
@@ -307,6 +309,44 @@ class Checker:
                     if self.slugify(anchor) not in {self.slugify(t) for _, _, t in self.headings(dest)}:
                         self.fail(md, ln, f"anchor #{anchor} not found in {path}")
 
+    def check_home(self) -> None:
+        home = self.docs / "index.html"
+        if not home.exists():
+            return  # reported by check_books
+        # Keep line numbers: blank out styles and scripts instead of removing them.
+        text = re.sub(
+            r"<(style|script)\b.*?</\1>",
+            lambda m: "\n" * m[0].count("\n"),
+            home.read_text(encoding="utf-8"),
+            flags=re.S,
+        )
+        ids = set(re.findall(r'\bid="([^"]+)"', text))
+        demo = (self.repo / "scripts" / "console-demo.py").read_text(encoding="utf-8")
+        flags = {*self.cli_flags(), *re.findall(r'add_argument\("(--[\w-]+)"', demo), "--version"}
+        names = self.registry_names()
+        known = {n for group in names.values() for n in group}
+        for ln, line in enumerate(text.splitlines(), 1):
+            for target in re.findall(r'\b(?:href|src)="([^"]+)"', line):
+                if target.startswith(("http://", "https://")):
+                    continue
+                path, _, anchor = target.partition("#")
+                if not path:
+                    if anchor not in ids:
+                        self.fail(home, ln, f"anchor #{anchor} does not exist")
+                    continue
+                source = path + "README.md" if path.endswith("/") else re.sub(r"\.html$", ".md", path)
+                if not (self.docs / source).exists():  # mdBook turns each .md into .html
+                    self.fail(home, ln, f"link target {target} does not exist")
+            for flag in re.findall(r"(?<![\w(-])(--[a-z][\w-]*)", line):
+                if flag not in flags:
+                    self.fail(home, ln, f"flag {flag} does not exist")
+            for value in re.findall(r"--(?:strategy|broker|data) (\w+)", line):
+                if value not in known:
+                    self.fail(home, ln, f"'{value}' is not a known strategy, broker or data provider")
+            for var in re.findall(r"\b([A-Z]+_[A-Z_]+)=", line):
+                if var.startswith(ENV_PREFIXES) and var not in self.env_vars_in_example():
+                    self.fail(home, ln, f"setting {var} is not in .env.example")
+
     def run(self) -> int:
         if not self.docs.is_dir():
             print(f"docs root {self.docs} not found", file=sys.stderr)
@@ -315,6 +355,7 @@ class Checker:
         self.check_cli()
         self.check_test_refs()
         self.check_books()
+        self.check_home()
         return 1 if self.findings else 0
 
 

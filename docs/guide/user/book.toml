@@ -10,4 +10,5 @@ build-dir = "../../../site/user"
 create-missing = false
 
 [output.html]
-site-url = "/tradesignals/user/"
+site-url = "/trademachine/user/"
+additional-js = ["home-button.js"]

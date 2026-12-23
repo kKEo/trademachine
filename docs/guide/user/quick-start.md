@@ -1,5 +1,7 @@
 # Quick start
 
+New to the terminal? The tutorial on the [home page](https://kkeo.github.io/trademachine/#tutorial) covers the same ground in smaller steps and starts with a demo that needs no account.
+
 This walk-through takes about 15 minutes, most of it waiting for a broker to create your paper account. At the end you have the program printing signals for one stock on a free Alpaca paper account, with no orders sent.
 
 ## 1. Get Alpaca paper keys (5 minutes)
@@ -13,8 +15,8 @@ Create a free account at Alpaca and open the **paper trading** dashboard. Genera
 You need Python 3.11 or newer on macOS or Linux. In a terminal:
 
 ```bash
-git clone https://github.com/OWNER/tradesignals.git   # or unpack the source you were given
-cd tradesignals
+git clone https://github.com/kKEo/trademachine.git
+cd trademachine
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[alpaca,dev]"
 tradesignals --version

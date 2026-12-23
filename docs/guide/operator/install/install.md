@@ -11,8 +11,8 @@ This chapter installs tradesignals for development or for running it on a paper 
 ## Steps
 
 ```bash
-git clone https://github.com/OWNER/tradesignals.git
-cd tradesignals
+git clone https://github.com/kKEo/trademachine.git
+cd trademachine
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[alpaca,console,tui,dev]"
 cp .env.example .env            # then fill in the keys you need
