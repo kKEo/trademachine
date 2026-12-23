@@ -12,7 +12,7 @@ This chapter is the procedure list: how to start, stop and restart safely, what 
 
 `Ctrl-C` or `systemctl --user stop tradesignals`. The engine cancels its tasks, closes the data provider, then the broker, and logs `engine stopped`. It does **not** cancel pending orders (there are none from the engine itself, which sends market orders only) and does **not** flatten. If you do not want to hold the position overnight, close it in the broker's app after stopping.
 
-If the process hangs on shutdown, the likely spot is the XTB logout waiting for a reply on a dead socket (`XtbSession.close()`); send `SIGKILL`. Nothing is lost because nothing is persisted.
+If the process hangs on shutdown, the likely spot is the XTB logout waiting for a reply on a dead socket (`XtbSession.close()`); send `SIGKILL`. The last few events may be missing from the database.
 
 ## Restart
 
@@ -24,11 +24,11 @@ Every restart is a cold process:
 
 ## At the open
 
-The warm-up window is three times the strategy's need, measured backwards from the wall clock (`tradesignals/engine.py:501`). A 1-minute `sma_cross` started within 31 minutes of the open has fewer than 31 bars of today and starts cold; it begins signalling about half an hour later. A 5-minute `rsi_reversion` reaches into the previous session and is ready at once. The first live bar after warm-up may be partial because warm-up history can include the bucket in progress.
+The warm-up window is three times the strategy's need, measured backwards from the wall clock (`tradesignals/engine.py:508`). A 1-minute `sma_cross` started within 31 minutes of the open has fewer than 31 bars of today and starts cold; it begins signalling about half an hour later. A 5-minute `rsi_reversion` reaches into the previous session and is ready at once. The first live bar after warm-up may be partial because warm-up history can include the bucket in progress.
 
 ## When the data stream dies
 
-You see `data stream failed; stopping engine` with a traceback, then `engine stopped`, exit code 0. Neither adapter reconnects. Restart the process (or let the service manager do it); positions are untouched. On Alpaca, if the stream task ended silently (for example after an "insufficient subscription" error on `ALPACA_FEED=sip` without the plan), there is no log line at all: the symptom is silence during market hours.
+You see `data stream failed; stopping engine` with a traceback, `engine stopped` and `tradesignals stopped: ...`, exit code 1. Restart the process (or let the service manager do it); positions are untouched. On Alpaca, short drops are repaired by alpaca-py itself; the run ends only when the library gives up for good, for example after an "insufficient subscription" error. While alpaca-py keeps failing to reconnect it logs each attempt and the engine keeps waiting. XTB does not reconnect: the run ends when XTB closes the price stream.
 
 When only the order-update stream dies (`order update stream failed; continuing ...`), trading continues; positions are still re-read before every order. Restart at a quiet moment.
 
@@ -45,28 +45,44 @@ When only the order-update stream dies (`order update stream failed; continuing 
 git pull && pip install -e ".[alpaca,console,tui,dev]" && pytest -q
 ```
 
-No data migration exists because no data is stored.
+The database adds missing columns by itself when it is opened. To get exactly the versions CI tests, install from the lock file instead; see [Install](../install/install.md).
 
 ## Backup and restore
 
-Nothing to back up: `.env` is the only state, and the broker holds the positions and order history.
+The broker holds positions and orders. Two things exist only on your side: `.env` (or `deploy/vm.env`), and the database with signals, bars, equity and the audit log.
+
+```bash
+make vm-backup                                                     # VM: saves backups/tradesignals-<UTC time>.db here
+python scripts/db-snapshot.py data/tradesignals.db > copy.db       # local: safe while the engine runs
+```
+
+Do not copy the file with `cp` while the engine runs: its newest rows are in a separate `-wal` file. `make vm-backup` checks the copy before it keeps it, and also works when the engine is stopped. Run it before `make vm-down`, which deletes the database. Nothing runs it for you.
+
+To restore on the VM, stop the service, replace the file, give it back to the container user and start again:
+
+```bash
+scp -i ~/.ssh/id_rsa_linode backups/<file>.db root@<vm>:/var/lib/tradesignals/restore.db
+make vm-ssh
+systemctl stop tradesignals && cd /var/lib/tradesignals && rm -f tradesignals.db-wal tradesignals.db-shm
+mv restore.db tradesignals.db && chown 10001:10001 tradesignals.db && systemctl start tradesignals
+```
 
 ## Troubleshooting
 
 | Symptom | Likely cause | Where to look | Action |
 |---|---|---|---|
-| `tradesignals could not start: ALPACA_API_KEY / ALPACA_SECRET_KEY not set; ...` | `.env` not found (non-editable install) or variables empty | `tradesignals/providers/alpaca.py:66-71`, [Install](../install/install.md) | export the variables or reinstall editable |
+| `tradesignals could not start: ALPACA_API_KEY / ALPACA_SECRET_KEY not set; ...` | `.env` not found (non-editable install) or variables empty | `tradesignals/providers/alpaca.py:67-72`, [Install](../install/install.md) | export the variables or reinstall editable |
 | `XTB_DEMO='...' is not a boolean` | bad boolean spelling | `tradesignals/config.py:21` | use `true`/`false` |
 | `RISK_...='...' must be a number greater than 0` | blank is fine, but 0, a negative number, `nan` or text is not | `tradesignals/config.py:64` | correct the value, or leave it empty for the default |
 | `the connection to ... failed` | no network, wrong login, or the service is down | the `Detail:` line; `-v` for the traceback | fix the cause and start again |
-| `refusing --execute: ... LIVE account` | flags point at live | `tradesignals/cli.py:127-139` | set the paper flag, or pass `--allow-live` on purpose |
-| `warmup ... failed: ...` on Alpaca | feed or plan issue, or history endpoint error | `tradesignals/providers/alpaca.py:154` | check `ALPACA_FEED`; the run continues cold |
-| `engine running`, then silence in market hours | market closed, wrong symbol/suffix, or Alpaca stream task ended | `tradesignals/providers/xtb.py:165` (suffix), `tradesignals/providers/alpaca.py:139` (stream task) | verify symbol; on Alpaca check the feed; restart |
+| `refusing --execute: ... LIVE account` | flags point at live | `tradesignals/cli.py:131-143` | set the paper flag, or pass `--allow-live` on purpose |
+| `warmup ... failed: ...` on Alpaca | feed or plan issue, or history endpoint error | `tradesignals/providers/alpaca.py:202` | check `ALPACA_FEED`; the run continues cold |
+| `engine running`, then silence in market hours | market closed, wrong symbol/suffix, or alpaca-py still trying to reconnect (it logs each attempt) | `tradesignals/providers/xtb.py:165` (suffix), `tradesignals/providers/alpaca.py:186` (stream task) | verify symbol; on Alpaca check the feed; restart |
 | Every entry is `RISK REJECT ... halted` | loss halt latched | `tradesignals/risk.py:80-88` | exits still pass; resume from the console's Risk page once you have looked, or restart |
 | `RISK REJECT sell ... notional` | sale blocked by the notional cap | `tradesignals/risk.py:69` | raise the cap for the exit, restart, or close in the app |
 | `RISK REJECT ... stale quote` persistently | feed stalled or thin instrument | `tradesignals/risk.py:67` | restart; consider a larger `RISK_MAX_QUOTE_AGE_SEC` |
-| A signal is a `no-op` although the position looks wrong | an earlier order for the symbol is still in flight and already counted | `tradesignals/engine.py:696` | wait for the fill, or cancel the open order on the console's Portfolio page |
-| `TypeError` from Alpaca positions | `None` numeric fields | `tradesignals/providers/alpaca.py:247-251` | fixed by `_opt_float`; report if seen again |
+| A signal is a `no-op` although the position looks wrong | an earlier order for the symbol is still in flight and already counted | `tradesignals/engine.py:704` | wait for the fill, or cancel the open order on the console's Portfolio page |
+| `TypeError` from Alpaca positions | `None` numeric fields | `tradesignals/providers/alpaca.py:298-302` | fixed by `_opt_float`; report if seen again |
 | `xtb ping failed` every 10 s | main socket dead | `tradesignals/providers/xtb.py:140-146` | restart; no reconnect exists |
 | Process will not exit on `Ctrl-C` | XTB logout blocked on `recv` | `XtbSession.close()` | `SIGKILL`; nothing is lost |
-| Windows: error about signal handlers at start | unsupported platform | `tradesignals/cli.py:217` | use WSL |
+| Windows: error about signal handlers at start | unsupported platform | `tradesignals/cli.py:221` | use WSL |

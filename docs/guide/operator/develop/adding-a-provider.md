@@ -20,7 +20,7 @@ A provider is one or two classes behind the interfaces in `tradesignals/interfac
 | Member | Do this |
 |---|---|
 | `name` | as above |
-| `paper` | set from your configuration; **leave it `False` unless you know the account is paper/demo**, because the CLI's live guard reads it (`tradesignals/cli.py:127`) |
+| `paper` | set from your configuration; **leave it `False` unless you know the account is paper/demo**, because the CLI's live guard reads it (`tradesignals/cli.py:131`) |
 | `submit_order(req)` | translate `OrderRequest` (market or limit, DAY or GTC, `client_order_id`) and return an `Order` with the best status you can know at return time |
 | `cancel_order(id)` / `cancel_all()` | cancel pending orders; document the scope (own orders vs account-wide). `cancel_all()` tries every order, then raises if any could not be cancelled. Set `Order.type`, and make `get_order()` report a cancelled order as `CANCELLED`: exits wait for it. Implement `find_order(client_order_id)` if the broker can search by your id: return `None` when the order is not there, raise when you cannot tell |
 | `get_order(id)` | fresh status |

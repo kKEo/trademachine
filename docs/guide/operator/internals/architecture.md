@@ -85,4 +85,4 @@ The invariants that matter:
 
 1. Adapters emit only canonical models with canonical symbols.
 2. Strategies are pure: `on_bar(bar) -> Signal | None`, no I/O, no broker access.
-3. `engine.py` is the only module that submits orders, and when a `RiskManager` is present every order passes `check()` first. The CLI always passes one when a broker is named (`tradesignals/cli.py:165`); a program embedding the engine may pass `risk=None` and bypass the checks.
+3. `engine.py` is the only module that submits orders, and when a `RiskManager` is present every order passes `check()` first. The CLI always passes one when a broker is named (`tradesignals/cli.py:169`); a program embedding the engine may pass `risk=None` and bypass the checks.

@@ -34,13 +34,13 @@ This page is where to look when something is not working. Each entry starts with
 
 **`RISK REJECT ... stale quote (23s)`.** The last price the program saw is older than 15 seconds. Thin stock or a stalling feed. Nothing to do unless it persists; then restart.
 
-**`RISK REJECT ... halted: daily loss ...`.** The loss limit fired. All further orders are blocked for this run, including exits. Close positions in the broker app, then restart (which resets the counter).
+**`RISK REJECT ... halted: daily loss ...`.** The loss limit fired. The program opens nothing more, but selling what you hold still works. Look at what happened first; then resume on the console's Risk page, or restart (which resets the counter).
 
 **`no-op: AAPL already at 1.00`.** The signal wanted what you already hold. Nothing was sent.
 
 **Fractional quantities such as `0.75`.** `rsi_reversion` scales the target by signal strength. See [Strategies explained](strategies.md).
 
-**`data stream failed; stopping engine`.** The connection dropped. Restart the program. Positions are untouched.
+**`data stream failed; stopping engine`.** The connection dropped and the program stopped. Check your internet connection and start it again. Positions are untouched.
 
 ## After stopping
 

@@ -30,8 +30,8 @@ Alpaca streams quote ticks *and* one-minute bars for every subscribed symbol. Fe
 
 The rule now is **provider bars win**:
 
-- A provider declares `pushes_bars = True` (`AlpacaData`, `tradesignals/providers/alpaca.py:93`). The engine then never feeds ticks into aggregators for that provider (`tradesignals/engine.py:150` sets `_ticks_build_bars`, checked at `tradesignals/engine.py:559`). Ticks still update `last_tick` (used by the risk checks and the paper broker marks) and still reach `Strategy.on_tick()`.
-- As a safety net for an adapter that forgets the declaration, the first provider bar seen for a symbol switches that symbol over (`tradesignals/engine.py:567-572`). Only the buckets before that first bar can be tick-built.
+- A provider declares `pushes_bars = True` (`AlpacaData`, `tradesignals/providers/alpaca.py:136`). The engine then never feeds ticks into aggregators for that provider (`tradesignals/engine.py:150` sets `_ticks_build_bars`, checked at `tradesignals/engine.py:567`). Ticks still update `last_tick` (used by the risk checks and the paper broker marks) and still reach `Strategy.on_tick()`.
+- As a safety net for an adapter that forgets the declaration, the first provider bar seen for a symbol switches that symbol over (`tradesignals/engine.py:575-580`). Only the buckets before that first bar can be tick-built.
 - `ReplayProvider(events, pushes_bars=True)` emulates a bar-pushing provider in tests (`tests/test_engine_robustness.py`).
 
 With provider bars at 1 minute and a strategy at 5 minutes, the provider's bars roll up through the same aggregator; the 5-minute bar is emitted when the first 1-minute bar of the next 5-minute bucket arrives, about one minute after the bucket closes.
@@ -40,18 +40,18 @@ With provider bars at 1 minute and a strategy at 5 minutes, the provider's bars 
 
 ## Multiple strategies
 
-The CLI runs one strategy. A program embedding the engine may pass several. Aggregators are keyed by `(symbol, timeframe)` and shared, so two strategies on the same symbol and timeframe feed the same aggregator once per strategy (`tradesignals/engine.py:545-562`): only the first strategy in the list receives the completed bar, and rolled-up volume is added once per strategy. Give each strategy its own timeframe or symbol set until this is fixed (listed in [Known gaps](../develop/known-gaps.md)).
+The CLI runs one strategy. A program embedding the engine may pass several. Aggregators are keyed by `(symbol, timeframe)` and shared, so two strategies on the same symbol and timeframe feed the same aggregator once per strategy (`tradesignals/engine.py:553-570`): only the first strategy in the list receives the completed bar, and rolled-up volume is added once per strategy. Give each strategy its own timeframe or symbol set until this is fixed (listed in [Known gaps](../develop/known-gaps.md)).
 
-Events for symbols that no strategy handles are dropped silently (`tradesignals/engine.py:583`, `tradesignals/engine.py:583`). A wrong XTB suffix therefore produces zero events and no error.
+Events for symbols that no strategy handles are dropped silently (`tradesignals/engine.py:591`, `tradesignals/engine.py:591`). A wrong XTB suffix therefore produces zero events and no error.
 
 ## Warm-up
 
-`SignalEngine._warmup()` (`tradesignals/engine.py:494-516`) runs once per strategy before subscribing to live data, unless `--no-warmup` was given:
+`SignalEngine._warmup()` (`tradesignals/engine.py:501-523`) runs once per strategy before subscribing to live data, unless `--no-warmup` was given:
 
-1. `start = utcnow() - timeframe.seconds * warmup_bars * 3` (`tradesignals/engine.py:501`): three times the required span, to allow for gaps and closed hours.
+1. `start = utcnow() - timeframe.seconds * warmup_bars * 3` (`tradesignals/engine.py:508`): three times the required span, to allow for gaps and closed hours.
 2. `get_bars(symbol, timeframe, start)` per symbol. A failure logs `warmup <strategy>/<symbol> failed: ...` at WARNING and the strategy starts cold for that symbol.
 3. The last `warmup_bars` bars are fed to `on_bar()`; any signals they produce are discarded.
-4. Fewer than `warmup_bars` bars log `only N of M bars available; strategy starts cold` at WARNING (`tradesignals/engine.py:512`); enough bars log `warmup <strategy>/<symbol>: N bars` at INFO.
+4. Fewer than `warmup_bars` bars log `only N of M bars available; strategy starts cold` at WARNING (`tradesignals/engine.py:519`); enough bars log `warmup <strategy>/<symbol>: N bars` at INFO.
 
 Because the window is anchored to the wall clock, the amount of history depends on when you start:
 

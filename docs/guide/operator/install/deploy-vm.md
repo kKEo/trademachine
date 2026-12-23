@@ -33,6 +33,7 @@ The container uses host networking. The console binds to `127.0.0.1` inside the 
 ## First deployment
 
 ```bash
+umask 077                     # files created below hold secrets: readable by you only
 cp terraform/terraform.tfvars.example terraform/terraform.tfvars   # root password, SSH public key
 make vm-up                    # creates the VM, firewall and DNS record (billable)
 cp deploy/vm.env.example deploy/vm.env                             # broker keys, risk limits, console token
@@ -52,7 +53,7 @@ The command line comes from `ansible/group_vars/all/vars.yml`:
 | Variable | Default | Flag |
 |---|---|---|
 | `ts_data` | `alpaca` | `--data` |
-| `ts_symbols` | `AAPL` | `--symbols` |
+| `ts_symbols` | `AAPL,AKAM,NET,FSLY` | `--symbols` |
 | `ts_strategy` | `sma_cross` | `--strategy` |
 | `ts_broker` | empty | `--broker`, positions only: there is no `--execute` |
 | `ts_timeframe` | empty | `--timeframe` |
@@ -81,6 +82,7 @@ Before it touches the VM, `make deploy` refuses a file that sets `ALPACA_PAPER` 
 | `make deploy` | Deploys the current commit. Prints a warning when the working tree has uncommitted changes, which are not deployed. |
 | `make deploy-check` | Dry run (`--check --diff`). Useful once Docker is installed; on a fresh VM it stops at the Docker install. |
 | `make vm-logs` | Follows the container log (the engine logs to stdout) |
+| `make vm-backup` | Copies the database to `backups/` on your machine; see [Backup and restore](../operate/operations.md#backup-and-restore) |
 | `make vm-restart` | Restarts the service: `docker compose down`, then `up -d` |
 | `make vm-tunnel` | Forwards the console to `http://127.0.0.1:8788` until you press Ctrl+C |
 | `make vm-ssh` | Root shell on the VM |
@@ -89,7 +91,7 @@ Before it touches the VM, `make deploy` refuses a file that sets `ALPACA_PAPER` 
 
 An update is a commit followed by `make deploy`. The image is tagged with the commit hash; images of older commits are removed after the new one starts. To update only the secrets, edit `deploy/vm.env` and run `make deploy`: the service restarts with the new file.
 
-Docker restarts the container if it exits (`restart: unless-stopped`), and systemd starts it at boot. Container logs rotate at 20 MB, five files.
+Docker restarts the container when it fails (`restart: on-failure`): a lost price stream, a crash or a failed start. After a deliberate stop, the kill switch included, it stays stopped until you run `make vm-restart`. Rebooting the VM, restarting or upgrading Docker, and a `make deploy` that changes something also start it again, because systemd starts the service. Container logs rotate at 20 MB, five files.
 
 ## Troubleshooting
 
@@ -99,4 +101,5 @@ Docker restarts the container if it exits (`restart: unless-stopped`), and syste
 | `UNREACHABLE`, timeout | Your address changed: run `make vm-up` to update the firewall. |
 | `REMOTE HOST IDENTIFICATION HAS CHANGED` | A new VM reused the address. Compare `ssh-keyscan -t ed25519 <ip> \| ssh-keygen -lf -` with the key Linode shows for the VM, then `ssh-keygen -R <ip>`. `make vm-down` removes the entries itself. |
 | `deploy/vm.env must keep ALPACA_PAPER and XTB_DEMO true ...` | The safety check above refused the file. |
-| Container restarts in a loop | `make vm-logs`. Usually missing or wrong broker keys in `deploy/vm.env`. |
+| Container restarts in a loop | `make vm-logs`. Usually missing or wrong broker keys in `deploy/vm.env`, or a price stream that keeps failing. |
+| The console is unreachable and `docker ps` shows no container | Someone used the kill switch or stopped it. `make vm-logs` shows which; `make vm-restart` starts it. |
