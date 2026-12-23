@@ -11,7 +11,7 @@ All variables are read from the process environment after `load_dotenv()` has lo
 | `ALPACA_API_KEY` | none, required | string | `tradesignals/providers/alpaca.py:66` |
 | `ALPACA_SECRET_KEY` | none, required | string | `tradesignals/providers/alpaca.py:66` |
 | `ALPACA_PAPER` | `true` | strict boolean (below) | `tradesignals/providers/alpaca.py:69` |
-| `ALPACA_FEED` | `iex` | `sip` (case-insensitive) selects the SIP feed; **any other value** means IEX. Applies to the live stream and to warm-up history. | `tradesignals/providers/alpaca.py:97` |
+| `ALPACA_FEED` | `iex` | `sip` (case-insensitive) selects the SIP feed; **any other value** means IEX. Applies to the live stream and to warm-up history. | `tradesignals/providers/alpaca.py:98` |
 
 Missing keys raise `RuntimeError: ALPACA_API_KEY / ALPACA_SECRET_KEY not set` when the adapter is constructed, before any network call. Keys are needed for signal-only runs too, because the data stream authenticates.
 
@@ -19,10 +19,10 @@ Missing keys raise `RuntimeError: ALPACA_API_KEY / ALPACA_SECRET_KEY not set` wh
 
 | Variable | Default | Parsed as | Read at |
 |---|---|---|---|
-| `XTB_USER_ID` | none, required | string | `tradesignals/providers/xtb.py:80` |
-| `XTB_PASSWORD` | none, required | string | `tradesignals/providers/xtb.py:80` |
-| `XTB_DEMO` | `true` | strict boolean (below) | `tradesignals/providers/xtb.py:83` |
-| `XTB_SYMBOL_SUFFIX` | `.US` | string appended to every canonical symbol (`AAPL` → `AAPL.US`) and stripped on the way back. `.US` are CFDs, `.US_9` are real stocks on most accounts. | `tradesignals/providers/xtb.py:152`, `tradesignals/providers/xtb.py:220` |
+| `XTB_USER_ID` | none, required | string | `tradesignals/providers/xtb.py:81` |
+| `XTB_PASSWORD` | none, required | string | `tradesignals/providers/xtb.py:81` |
+| `XTB_DEMO` | `true` | strict boolean (below) | `tradesignals/providers/xtb.py:84` |
+| `XTB_SYMBOL_SUFFIX` | `.US` | string appended to every canonical symbol (`AAPL` → `AAPL.US`) and stripped on the way back. `.US` are CFDs, `.US_9` are real stocks on most accounts. | `tradesignals/providers/xtb.py:153`, `tradesignals/providers/xtb.py:221` |
 
 ## Risk limits
 
@@ -70,14 +70,14 @@ The following are hard-coded. Changing them means editing the code (all location
 | Setting | Value | Where |
 |---|---|---|
 | Paper broker starting cash | `100_000.0` | `tradesignals/providers/fake.py:83` |
-| XTB hosts | `wss://ws.xtb.com/demo`, `/real`, plus `Stream` | `tradesignals/providers/xtb.py:68` |
-| XTB request throttle | 0.21 s between main-socket requests | `tradesignals/providers/xtb.py:120` |
-| XTB keep-alive | ping both sockets every 10 s | `tradesignals/providers/xtb.py:139` |
-| XTB tick subscription | `minArrivalTime=200`, `maxLevel=0` | `tradesignals/providers/xtb.py:162` |
-| XTB order-status poll | `poll_sec=2.0` | `tradesignals/providers/xtb.py:217` |
-| XTB websocket message cap | `max_size=2**24` | `tradesignals/providers/xtb.py:95`, `tradesignals/providers/xtb.py:98` |
-| XTB account currency fallback | `PLN` | `tradesignals/providers/xtb.py:387` |
-| Alpaca stream bars | always 1-minute | `tradesignals/providers/alpaca.py:122` |
+| XTB hosts | `wss://ws.xtb.com/demo`, `/real`, plus `Stream` | `tradesignals/providers/xtb.py:69` |
+| XTB request throttle | 0.21 s between main-socket requests | `tradesignals/providers/xtb.py:121` |
+| XTB keep-alive | ping both sockets every 10 s | `tradesignals/providers/xtb.py:140` |
+| XTB tick subscription | `minArrivalTime=200`, `maxLevel=0` | `tradesignals/providers/xtb.py:163` |
+| XTB order-status poll | `poll_sec=2.0` | `tradesignals/providers/xtb.py:218` |
+| XTB websocket message cap | `max_size=2**24` | `tradesignals/providers/xtb.py:96`, `tradesignals/providers/xtb.py:99` |
+| XTB account currency fallback | `PLN` | `tradesignals/providers/xtb.py:430` |
+| Alpaca stream bars | always 1-minute | `tradesignals/providers/alpaca.py:123` |
 | Symbol mapper overrides | none | `tradesignals/interfaces.py:15` |
 | Strategy parameters (SMA lengths, RSI thresholds) | class defaults | `strategies/` |
 | Log format, level, destination | `%(asctime)s %(levelname)s %(name)s: %(message)s` to stderr, INFO (`-v` for DEBUG) | `tradesignals/cli.py:101-105` |

@@ -6,28 +6,34 @@ This chapter follows a signal to the broker and back: how a target position beco
 
 ## From signal to order request
 
-`SignalEngine._emit()` (`tradesignals/engine.py:496-507`) records the signal, publishes it on the event bus, logs the `SIGNAL` line, calls the optional `on_signal` callback (a returned coroutine is awaited; a returned Future is not), and, only when `execute` is on, calls `_act()`.
+`SignalEngine._emit()` (`tradesignals/engine.py:579-590`) records the signal, publishes it on the event bus, logs the `SIGNAL` line, calls the optional `on_signal` callback (a returned coroutine is awaited; a returned Future is not), and, only when `execute` is on, calls `_act()`.
 
-`execute` is on only when both `--execute` was given *and* a broker exists (`tradesignals/engine.py:102`). `--execute` without `--broker` silently runs signal-only; the CLI logs a warning about it (`tradesignals/cli.py:145`).
+`execute` is on only when both `--execute` was given *and* a broker exists (`tradesignals/engine.py:133`). `--execute` without `--broker` silently runs signal-only; the CLI logs a warning about it (`tradesignals/cli.py:145`).
 
 `_act()` (`tradesignals/engine.py:509-534`) sizes the order while holding the engine's order lock, so that a signal, a flatten and a manual order can never size against each other's half-finished work:
 
-1. Re-reads positions and account from the broker (`_refresh_broker_state()`, `tradesignals/engine.py:627`). A failure logs `broker state refresh failed` at WARNING and keeps the previous values.
-2. Re-reads any order that has been open for more than 30 seconds (`_reconcile_open_orders()`, `tradesignals/engine.py:559`), in case its push update was lost.
-3. Held quantity = the broker's position **plus the unfilled part of every order still in flight** (`_pending_qty()`, `tradesignals/engine.py:536`).
+1. Re-reads any order that has been open for more than 30 seconds (`_reconcile_open_orders()`, `tradesignals/engine.py:772`), in case its push update was lost.
+2. Re-reads the positions, then every open order on the symbol, and repeats if an order moved in between (`_settle()`, `tradesignals/engine.py:719`), so a fill is never counted twice. If the broker does not return positions, nothing is sent and the outcome is `submit_failed`.
+3. Held quantity = the broker's position **plus the unfilled part of every market order in flight** (`_held_qty()`, `tradesignals/engine.py:691`). Limit orders are left out: they may never fill.
 4. Target position: `LONG` → `default_qty × strength`, `SHORT` → `−default_qty × strength`, `FLAT` → `0`.
-5. `delta = round(target − held, 4)`. If `|delta| < 1e-9` the engine logs `no-op` and returns.
+5. If the signal leaves the position, wholly or in part, the symbol's resting limit orders are cancelled first, including an operator's (`_prepare_exit()`, `tradesignals/engine.py:750`). If the broker does not confirm the cancel within three seconds, nothing is sent. Then `delta = round(target − held, 4)`; if `|delta| < 1e-9` the engine logs `no-op` and returns.
 6. Builds `OrderRequest(symbol, side=BUY if delta > 0 else SELL, qty=|delta|, note="<strategy>:<kind>")`. Every strategy order is a **market order, time-in-force DAY** (`tradesignals/models.py:97-99`); `note` is never sent to a broker; `client_order_id` is a fresh uuid4 hex.
 
-`_submit()` (`tradesignals/engine.py:586-625`) is the one path every order takes, whether it comes from a strategy, from a flatten or from the console's order ticket:
+`_submit()` (`tradesignals/engine.py:820-865`) is the one path every order takes, whether it comes from a strategy, from a flatten or from the console's order ticket:
 
-1. If a `RiskManager` is present, `check()` runs against the positions *as they will be once the open orders have filled*. A rejection logs `RISK REJECT <side> <qty> <symbol>: <reason>` at WARNING and drops the order. There is no retry and no queue.
-2. `broker.submit_order(req)`. An exception logs `submit failed` with a traceback and drops the order.
+1. If a `RiskManager` is present, `check()` runs against the worst case over open orders (`_exposure()`, `tradesignals/engine.py:704`): market orders and resting orders on the same side count as filled, resting orders on the other side do not. A rejection logs `RISK REJECT <side> <qty> <symbol>: <reason>` at WARNING and drops the order. Rejected orders are not retried.
+2. `broker.submit_order(req)`. An exception logs `submit failed` with a traceback. An entry is dropped; a strategy's exit is tried again (see below).
 3. The returned `Order` is appended to `engine.orders` (the latest 1000; the database keeps all of them), tracked as open until it reaches a terminal state, published on the event bus and logged as `ORDER <source> <side> <qty> <symbol> -> <status> (<id>)`.
 
 Each of the four outcomes (order sent, nothing to do, blocked by risk, submit failed) is published as a `SignalOutcome`, which is how the console can say what happened to every signal.
 
-An exception raised by a strategy or by the `on_signal` callback aborts handling of that event; the engine logs `error handling <event>` with a traceback and continues with the next event (`tradesignals/engine.py:429-444`).
+An exception raised by a strategy or by the `on_signal` callback aborts handling of that event; the engine logs `error handling <event>` with a traceback and continues with the next event (`tradesignals/engine.py:512-527`).
+
+### Failed exits are retried
+
+When a `FLAT` signal's order fails, or the broker rejects it, the engine tries again after 5 seconds, doubling up to 5 minutes (`_retry_later()`, `tradesignals/engine.py:645`). Each try re-reads the position and sizes the order again. After a failed submit the same `client_order_id` is reused, so a broker that enforces unique ids refuses a duplicate if only the reply was lost.
+
+A retry ends when the position is closed, when a newer signal or an operator's order for the symbol takes over, or when the strategy is paused or removed. Retries live in memory: a restart forgets them. Entries, and a flatten started by an operator, are not retried.
 
 ## The risk rules
 
@@ -61,19 +67,19 @@ Facts that follow from the rules, all verified in code and covered by `tests/tes
 
 ## Broker state and order updates
 
-`_consume_order_updates()` (`tradesignals/engine.py:635-657`) iterates `broker.order_updates()`, logs each update as `ORDER UPDATE ...`, and re-reads positions and account when the update is terminal. If that stream raises, the engine logs `order update stream failed; continuing without push updates` at ERROR and keeps trading: positions are re-read before every order anyway. If the *data* stream raises, the engine logs `data stream failed; stopping engine` and stops (`tradesignals/engine.py:442`), because without prices nothing useful can happen.
+`_consume_order_updates()` (`tradesignals/engine.py:879-900`) iterates `broker.order_updates()`, logs each update as `ORDER UPDATE ...`, keeps updates that arrive before the reply to our own submit (the reply is then the older view), and re-reads positions and account when the update is terminal. If that stream raises, the engine logs `order update stream failed; continuing without push updates` at ERROR and keeps trading: positions are re-read before every order anyway. If the *data* stream raises, the engine logs `data stream failed; stopping engine` and stops (`tradesignals/engine.py:525`), because without prices nothing useful can happen.
 
 ## Kill switch
 
-`SignalEngine.kill_switch()` (`tradesignals/engine.py:174-184`): logs `KILL SWITCH ...` at WARNING, sets `risk.halted` with reason `kill switch`, calls `broker.cancel_all()`, and in a `finally` block calls `stop()` so the loop ends even if cancelling fails.
+`SignalEngine.kill_switch()` (`tradesignals/engine.py:211-241`): logs `KILL SWITCH ...` at WARNING, sets `risk.halted` with reason `kill switch`, calls `broker.cancel_all()`, and in a `finally` block calls `stop()` so the loop ends even if cancelling fails. No order is submitted after that point. If one was being submitted at that moment, the engine waits up to five seconds for it and cancels again. When orders may still be open it raises `KillSwitchIncomplete`, and the console tells the operator to check the broker's app.
 
 What it does **not** do: flatten positions. And what cancels depends on the broker:
 
 | Broker | `cancel_all()` |
 |---|---|
 | paper | no-op; nothing ever rests on a book |
-| alpaca | cancels **every** open order on the account, including ones this engine did not place (`tradesignals/providers/alpaca.py:223`) |
-| xtb | deletes every pending (limit/stop) order on the account; open positions untouched (`tradesignals/providers/xtb.py:348`) |
+| alpaca | cancels **every** open order on the account, including ones this engine did not place (`tradesignals/providers/alpaca.py:224`) |
+| xtb | deletes every pending (limit/stop) order on the account; open positions untouched (`tradesignals/providers/xtb.py:358`) |
 
 `SIGINT`/`SIGTERM` are mapped to `engine.stop()` (`tradesignals/cli.py:189`), a clean stop that cancels nothing and flattens nothing. The kill switch is reached from the admin console (Risk page) or the terminal UI (`k`), both of which ask for the word `STOP` first; see [The admin console](../console/README.md).
 
@@ -84,7 +90,7 @@ These `SignalEngine` methods are what the console calls; a program embedding the
 | Method | Effect |
 |---|---|
 | `halt(reason)` / `resume()` | set or clear the risk halt; a halt blocks new and larger positions, never exits |
-| `flatten(symbol=None)` | market order closing one position or all; skips a position whose closing order is already in flight |
+| `flatten(symbol=None)` | market order closing one position or all; cancels the symbol's resting orders first; skips a position whose closing order is already in flight |
 | `submit_manual(req)` / `preview_order(req)` | an operator's order through risk; the preview changes nothing |
 | `cancel_order(order_id)` | pass a cancel to the broker |
 | `set_risk_limits(**changes)` | replace limits for the rest of the run |
@@ -93,4 +99,4 @@ These `SignalEngine` methods are what the console calls; a program embedding the
 
 ## Shutdown
 
-`run()` (`tradesignals/engine.py:128-169`) wraps connect, warm-up, subscribe and the wait for `stop()` in one `try`; the `finally` cancels the consumer tasks, closes the data provider and then the broker even if closing the data provider raised, and logs `engine stopped`. A failure during `broker.connect()` therefore still closes the data connection.
+`run()` (`tradesignals/engine.py:163-206`) wraps connect, warm-up, subscribe and the wait for `stop()` in one `try`; the `finally` cancels the consumer tasks, closes the data provider and then the broker even if closing the data provider raised, and logs `engine stopped`. A failure during `broker.connect()` therefore still closes the data connection.

@@ -8,12 +8,12 @@ The protocol facts the XTB adapter relies on, in one place. Unless marked otherw
 
 | Item | Value | In code |
 |---|---|---|
-| Main socket (request/response) | `wss://ws.xtb.com/demo` or `wss://ws.xtb.com/real` | `tradesignals/providers/xtb.py:68` |
-| Stream socket (push) | same URL plus `Stream` | `tradesignals/providers/xtb.py:68` |
+| Main socket (request/response) | `wss://ws.xtb.com/demo` or `wss://ws.xtb.com/real` | `tradesignals/providers/xtb.py:69` |
+| Stream socket (push) | same URL plus `Stream` | `tradesignals/providers/xtb.py:69` |
 | Login | `login {userId, password}` → `streamSessionId` | `XtbSession.connect()` |
-| Keep-alive | `ping` on both sockets every 10 s | `tradesignals/providers/xtb.py:137-139` |
-| Rate limit | at most one request per 200 ms on the main socket; the session waits 0.21 s between sends | `tradesignals/providers/xtb.py:120` |
-| Message size cap | `max_size=2**24` | `tradesignals/providers/xtb.py:95`, `tradesignals/providers/xtb.py:98` |
+| Keep-alive | `ping` on both sockets every 10 s | `tradesignals/providers/xtb.py:138-140` |
+| Rate limit | at most one request per 200 ms on the main socket; the session waits 0.21 s between sends | `tradesignals/providers/xtb.py:121` |
+| Message size cap | `max_size=2**24` | `tradesignals/providers/xtb.py:96`, `tradesignals/providers/xtb.py:99` |
 
 Replies are read in order; the session does not use `customTag`.
 

@@ -62,7 +62,7 @@ They are on the Risk page and do different things. Know the difference before yo
 | Control | What it does | What it does not do |
 |---|---|---|
 | Halt trading | Stops the program from opening or enlarging positions, at once. Strategies can still sell what you hold. | It sells nothing. |
-| Close every position | Sells everything now, at the market price. You must type `FLATTEN`. | It does not stop the strategies; they may buy again unless you halt first. |
+| Close every position | Cancels waiting orders for the stocks you hold, then sells everything at the market price. You must type `FLATTEN`. | It does not stop the strategies; they may buy again unless you halt first. |
 | Kill switch | Halts, cancels orders that have not filled, and stops the program. You must type `STOP`. | It does not close positions, and the console goes offline with the program. |
 
 To get out and stay out: halt first, then close every position.

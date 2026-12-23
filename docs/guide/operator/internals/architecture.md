@@ -33,7 +33,7 @@ Everything that crosses the provider boundary is one of these. Adapters translat
 |---|---|---|
 | `Tick` (frozen) | `symbol, bid, ask, ts, source, last=None` | `.mid`, `.price` (= `last` if set, else mid). Neither adapter sets `last`, so `.price` is always the mid. |
 | `Bar` (frozen) | `symbol, timeframe, open, high, low, close, volume, start, source` | No end time and no "complete" flag; a bar handed to a strategy is complete by construction. |
-| `Signal` (frozen) | `symbol, kind, strategy, ts, strength=1.0, reason=""` | `kind` is `LONG`, `SHORT` or `FLAT`; `strength` is documented as 0..1 but not validated (`tradesignals/models.py:149`). |
+| `Signal` (frozen) | `symbol, kind, strategy, ts, strength=1.0, reason=""` | `kind` is `LONG`, `SHORT` or `FLAT`; `strength` is documented as 0..1 but not validated (`tradesignals/models.py:150`). |
 | `OrderRequest` | `symbol, side, qty, type=MARKET, limit_price=None, tif=DAY, client_order_id=uuid4().hex, note=""` | `tradesignals/models.py:97-100`. `note` is never forwarded to a broker. |
 | `Order` | `id, client_order_id, symbol, side, qty, status, filled_qty=0.0, avg_fill_price=None, ts=utcnow(), source="", raw=None` | `ts` is the time the object was built, not the broker's timestamp. |
 | `Position` | `symbol, qty (signed), avg_price, market_value=None, unrealized_pnl=None, provider_ref=None` | `provider_ref` holds the XTB position id. |
