@@ -14,7 +14,7 @@ import os
 from collections.abc import AsyncIterator, Iterable
 from datetime import datetime, timezone
 
-from ..config import env_bool
+from ..config import ConfigError, env_bool
 from ..interfaces import Broker, MarketDataProvider
 from ..models import (
     Account,
@@ -65,7 +65,10 @@ def _opt_float(x) -> float | None:
 def _creds() -> tuple[str, str, bool]:
     key, sec = os.environ.get("ALPACA_API_KEY"), os.environ.get("ALPACA_SECRET_KEY")
     if not key or not sec:
-        raise RuntimeError("ALPACA_API_KEY / ALPACA_SECRET_KEY not set")
+        raise ConfigError(
+            "ALPACA_API_KEY / ALPACA_SECRET_KEY not set; copy both from https://app.alpaca.markets "
+            "(paper account) into .env in the project folder"
+        )
     return key, sec, env_bool("ALPACA_PAPER", True)
 
 

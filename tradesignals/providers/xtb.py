@@ -28,7 +28,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any
 
-from ..config import env_bool
+from ..config import ConfigError, env_bool
 from ..interfaces import Broker, MarketDataProvider, SymbolMapper
 from ..models import (
     Account,
@@ -80,7 +80,9 @@ class XtbSession:
     def from_env(cls) -> "XtbSession":
         uid, pw = os.environ.get("XTB_USER_ID"), os.environ.get("XTB_PASSWORD")
         if not uid or not pw:
-            raise RuntimeError("XTB_USER_ID / XTB_PASSWORD not set")
+            raise ConfigError(
+                "XTB_USER_ID / XTB_PASSWORD not set; put your XTB demo login into .env in the project folder"
+            )
         demo = env_bool("XTB_DEMO", True)
         key = f"{uid}:{demo}"
         if key not in cls._instances:

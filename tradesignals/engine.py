@@ -169,6 +169,7 @@ class SignalEngine:
             if self.broker:
                 await self.broker.connect()
                 await self._refresh_broker_state()
+                self._begin_loss_baseline()
             if self.warmup:
                 await self._warmup()
             await self.data.subscribe(self.symbols)
@@ -268,8 +269,14 @@ class SignalEngine:
         if self.risk is None:
             raise ActionRefused("there is no broker, so there is nothing to resume")
         self.risk.resume()
+        self._begin_loss_baseline()
         log.warning("RESUME: trading halt cleared")
         self._publish_state()
+
+    def _begin_loss_baseline(self) -> None:
+        """Count losses from now on, not from the first order: held positions can lose before it."""
+        if self.risk and self._account:
+            self.risk.begin(self._account)
 
     @property
     def open_orders(self) -> list[Order]:
@@ -478,6 +485,7 @@ class SignalEngine:
             try:
                 if self.broker:
                     await self._refresh_broker_state()
+                    self._begin_loss_baseline()  # only matters if the first account read failed
                 self._publish_state()
             except Exception:  # noqa: BLE001 - observability must never stop the engine
                 log.exception("heartbeat failed")

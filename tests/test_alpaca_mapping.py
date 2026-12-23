@@ -4,6 +4,7 @@ from enum import Enum
 
 import pytest
 
+from tradesignals.config import ConfigError
 from tradesignals.models import OrderStatus, OrderType, Side, Timeframe
 from tradesignals.providers.alpaca import _TF, AlpacaBroker, _creds, _enum_value, _to_order
 
@@ -93,7 +94,7 @@ def test_creds_paper_flag_is_strict(monkeypatch):
 def test_creds_require_both_keys(monkeypatch):
     monkeypatch.delenv("ALPACA_API_KEY", raising=False)
     monkeypatch.setenv("ALPACA_SECRET_KEY", "s")
-    with pytest.raises(RuntimeError):
+    with pytest.raises(ConfigError, match=r"ALPACA_SECRET_KEY.*\.env"):
         _creds()
 
 

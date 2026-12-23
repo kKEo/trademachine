@@ -404,3 +404,59 @@ async def test_unlocked_risk_page_offers_the_controls():
             assert text in page
         assert (await c.get("/partials/access")).status_code == 200
         assert (await c.get("/partials/open-orders")).text.count("No orders are waiting") == 1
+
+
+# ---------------------------------------------------------------------- loss baseline
+async def test_loss_before_the_first_order_counts():
+    """Positions held at the start can lose money long before any strategy signals."""
+    broker = PaperBroker()
+    broker.mark("AAPL", 100.0)
+    data = ReplayProvider(ticks("AAPL", [100.0] * 500), delay=0.01)
+    eng = SignalEngine(
+        data,
+        [SmaCross(["AAPL"])],
+        broker=broker,
+        risk=RiskManager(RiskLimits(max_quote_age_sec=10**9)),
+        execute=True,
+        warmup=False,
+    )
+    run = asyncio.create_task(eng.run())
+    await asyncio.sleep(0.03)
+    assert eng.risk.start_equity == 100_000
+    broker.cash -= 5_000
+    await eng._emit(sig(SignalKind.LONG))
+    assert eng.halted and "daily loss 5000" in eng.risk.halt_reason and broker.positions == {}
+    eng.resume()  # the operator accepts the loss: counting starts again from here, not at the next order
+    assert eng.risk.start_equity == 95_000
+    eng.stop()
+    await asyncio.wait_for(run, timeout=2)
+
+
+async def test_baseline_is_taken_later_when_the_first_account_read_fails():
+    class LateAccount(PaperBroker):
+        down = True
+
+        async def get_account(self):
+            if self.down:
+                raise RuntimeError("503")
+            return await super().get_account()
+
+    broker = LateAccount()
+    data = ReplayProvider(ticks("AAPL", [100.0] * 500), delay=0.01)
+    eng = SignalEngine(
+        data,
+        [SmaCross(["AAPL"])],
+        broker=broker,
+        risk=RiskManager(RiskLimits()),
+        warmup=False,
+        bus=EventBus(),
+        snapshot_interval=0.01,
+    )
+    run = asyncio.create_task(eng.run())
+    await asyncio.sleep(0.03)
+    assert eng.risk.start_equity is None
+    broker.down = False
+    await asyncio.sleep(0.05)
+    assert eng.risk.start_equity == 100_000
+    eng.stop()
+    await asyncio.wait_for(run, timeout=2)

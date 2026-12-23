@@ -6,10 +6,10 @@ only lower risk, and a halt, a notional cap or a stale quote must never trap you
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from datetime import datetime
 
+from .config import env_number
 from .models import Account, OrderRequest, Position, Side, Tick, utcnow
 
 
@@ -23,13 +23,12 @@ class RiskLimits:
 
     @classmethod
     def from_env(cls) -> "RiskLimits":
-        g = os.environ.get
         return cls(
-            max_order_notional=float(g("RISK_MAX_ORDER_NOTIONAL", 2000)),
-            max_position_qty=float(g("RISK_MAX_POSITION_QTY", 50)),
-            max_open_positions=int(g("RISK_MAX_OPEN_POSITIONS", 5)),
-            max_daily_loss=float(g("RISK_MAX_DAILY_LOSS", 200)),
-            max_quote_age_sec=float(g("RISK_MAX_QUOTE_AGE_SEC", 15)),
+            max_order_notional=env_number("RISK_MAX_ORDER_NOTIONAL", cls.max_order_notional),
+            max_position_qty=env_number("RISK_MAX_POSITION_QTY", cls.max_position_qty),
+            max_open_positions=int(env_number("RISK_MAX_OPEN_POSITIONS", cls.max_open_positions, whole=True)),
+            max_daily_loss=env_number("RISK_MAX_DAILY_LOSS", cls.max_daily_loss),
+            max_quote_age_sec=env_number("RISK_MAX_QUOTE_AGE_SEC", cls.max_quote_age_sec),
         )
 
 
@@ -39,6 +38,11 @@ class RiskManager:
         self.start_equity: float | None = None
         self.halted = False
         self.halt_reason = ""
+
+    def begin(self, account: Account) -> None:
+        """Measure losses from this account's equity, unless a baseline is already set."""
+        if self.start_equity is None:
+            self.start_equity = account.equity
 
     def check(
         self,
@@ -88,8 +92,8 @@ class RiskManager:
         self.halted, self.halt_reason = True, reason
 
     def resume(self) -> None:
-        """Clear a halt. The loss baseline restarts from the next account seen, so a loss halt
-        does not re-trigger at once; the operator has decided to carry on from here."""
+        """Clear a halt. The loss baseline restarts (see ``begin``), so a loss halt does not
+        re-trigger at once; the operator has decided to carry on from here."""
         self.halted, self.halt_reason = False, ""
         self.start_equity = None
 

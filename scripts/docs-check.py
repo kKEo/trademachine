@@ -85,9 +85,9 @@ class Checker:
     # ------------------------------------------------------------ code facts
     @staticmethod
     def is_env_read(func: ast.expr) -> bool:
-        """os.environ.get(...), environ.get(...), os.getenv(...), getenv(...), env_bool(...)."""
+        """os.environ.get(...), environ.get(...), os.getenv(...), getenv(...) and the env_* helpers of config.py."""
         if isinstance(func, ast.Name):
-            return func.id in ("getenv", "env_bool")
+            return func.id in ("getenv", "env_bool", "env_number", "env_port")
         if isinstance(func, ast.Attribute):
             if func.attr == "env_bool":
                 return True
