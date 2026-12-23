@@ -9,7 +9,7 @@ ts_timeframe: ""           # optional --timeframe; empty = the strategy's own
 ts_verbose: false          # --verbose
 
 # ── layout on the VM ──────────────────────────────────────────────────────────
-ts_dir: /opt/tradesignals           # compose file, .env and source tree
+ts_dir: /opt/tradesignals           # environment file and source tree
 ts_data_dir: /var/lib/tradesignals  # mounted at /data: the SQLite DB
 ts_uid: 10001                       # the image's `app` user (see Dockerfile)
 ts_console_port: 8788               # matches CONSOLE_PORT; reached via `make vm-tunnel`

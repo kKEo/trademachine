@@ -33,7 +33,7 @@ Core dependencies are `websockets>=12` (XTB) and `python-dotenv>=1.0`. `pyprojec
 
 | File | Used by |
 |---|---|
-| `requirements.lock` | the Docker image |
+| `requirements.lock` | the container image (`Dockerfile`) |
 | `requirements-dev.lock` | CI; the same versions plus the test tools |
 
 To install exactly those, run this instead of the command above:
@@ -42,7 +42,7 @@ To install exactly those, run this instead of the command above:
 pip install --require-hashes -r requirements-dev.lock && pip install --no-deps -e .
 ```
 
-After changing a dependency in `pyproject.toml`, run `make lock` (needs [uv](https://docs.astral.sh/uv/)); `make lock-upgrade` moves everything to the newest versions. Run the tests before committing either: the Alpaca adapter relies on a private alpaca-py method. The Docker base image and the build tools (`build`, `setuptools`) are not locked.
+After changing a dependency in `pyproject.toml`, run `make lock` (needs [uv](https://docs.astral.sh/uv/)); `make lock-upgrade` moves everything to the newest versions. Run the tests before committing either: the Alpaca adapter relies on a private alpaca-py method. The container base image and the build tools (`build`, `setuptools`) are not locked.
 
 ## Why the editable install matters
 

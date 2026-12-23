@@ -1,7 +1,5 @@
-# syntax=docker/dockerfile:1
-
 # ---- build: wheel for the app and wheels for its locked dependencies (make lock) ----
-FROM python:3.12-slim AS build
+FROM docker.io/library/python:3.12-slim AS build
 WORKDIR /src
 RUN pip install --no-cache-dir build
 COPY requirements.lock ./
@@ -11,7 +9,7 @@ COPY tradesignals ./tradesignals
 RUN python -m build --wheel --outdir /wheels
 
 # ---- runtime: installs only from the prebuilt wheels ----
-FROM python:3.12-slim
+FROM docker.io/library/python:3.12-slim
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1

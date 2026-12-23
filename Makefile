@@ -40,7 +40,7 @@ format:
 	ruff format .
 	ruff check . --fix
 
-# The lock files pin every dependency by hash: requirements.lock is what the Docker image
+# The lock files pin every dependency by hash: requirements.lock is what the container image
 # installs, requirements-dev.lock adds the test tools for CI. Existing pins are kept.
 LOCK = uv pip compile pyproject.toml --universal --python-version 3.11 --generate-hashes --quiet \
 	--custom-compile-command "make lock" --extra alpaca --extra console --extra tui $(LOCK_ARGS)
@@ -79,7 +79,6 @@ VM_IP     = $(shell $(TF) output -raw public_ip)
 VM_HOST   = $(shell $(TF) output -raw fqdn)
 TF_VARS   = -var 'operator_ipv4_cidr=$(MY_IP)/32'
 PLAYBOOK  = cd ansible && ansible-playbook -i "$(VM_IP)," site.yml --private-key $(SSH_KEY) $(ARGS)
-COMPOSE   := docker compose -f /opt/tradesignals/docker-compose.yml
 
 vm-up:
 	$(TF) init -input=false
@@ -101,7 +100,7 @@ vm-tunnel:
 vm-status:
 	$(TF) output
 
-# Deployment: Ansible installs Docker, ships the committed source (git HEAD),
+# Deployment: Ansible installs Podman, ships the committed source (git HEAD),
 # builds the image on the VM and runs it signal-only. Secrets: deploy/vm.env.
 # Extra ansible-playbook arguments: make deploy ARGS='-e ts_symbols=AAPL,MSFT'
 
@@ -112,7 +111,7 @@ deploy-check:
 	$(PLAYBOOK) --check --diff
 
 vm-logs:
-	$(SSH) root@$(VM_IP) '$(COMPOSE) logs -f --tail=200'
+	$(SSH) root@$(VM_IP) 'journalctl -u tradesignals -f -n 200'
 
 # A consistent copy, taken while the engine runs or after it stopped. The script runs on the VM
 # as the container user, so it leaves no root-owned files next to the database.
@@ -129,4 +128,4 @@ vm-backup:
 	fi
 
 vm-restart:
-	$(SSH) root@$(VM_IP) 'systemctl restart tradesignals && $(COMPOSE) ps'
+	$(SSH) root@$(VM_IP) 'systemctl restart tradesignals && systemctl --no-pager --lines=5 status tradesignals'

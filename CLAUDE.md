@@ -5,7 +5,7 @@ Adapters: Alpaca (alpaca-py) and XTB (raw xAPI over websockets). Read README.md 
 
 ## Commands
 - Install: `pip install -e ".[alpaca,console,tui,dev]"`
-- Dependencies: exact versions in `requirements*.lock` (CI, Docker); after editing `pyproject.toml` run `make lock`
+- Dependencies: exact versions in `requirements*.lock` (CI, container image); after editing `pyproject.toml` run `make lock`
 - Tests: `pytest -q` (must stay green; add a test for every behaviour change)
 - Lint/format: `ruff check . && ruff format .` (add ruff if missing)
 - Run signal-only: `tradesignals --data alpaca --symbols AAPL --strategy sma_cross`
@@ -13,7 +13,7 @@ Adapters: Alpaca (alpaca-py) and XTB (raw xAPI over websockets). Read README.md 
 - Admin console, offline demo: `python scripts/console-demo.py` (http://127.0.0.1:8788; `CONSOLE_TOKEN=demo` enables actions)
 - Admin console, real feed: add `--console` to a run; terminal view: `tradesignals-tui`
 - VM (Linode, Terraform in `terraform/`, token in `.linode-cli-token`): `make vm-up`, `make vm-down`, `make vm-tunnel`, `make vm-backup`
-- Deploy git HEAD to the VM, signal-only (Ansible in `ansible/`, secrets in `deploy/vm.env`): `make deploy`, `make vm-logs`
+- Deploy git HEAD to the VM, signal-only (Ansible in `ansible/`, Podman Quadlet, secrets in `deploy/vm.env`): `make deploy`, `make vm-logs`
 - Docs gate: `python scripts/docs-check.py` (flags, env vars and cited test names must match the code)
 
 ## Architecture rules (do not break)

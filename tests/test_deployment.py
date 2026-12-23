@@ -40,8 +40,14 @@ def test_both_lock_files_agree():
 
 
 def test_a_deliberate_stop_stays_stopped_on_the_vm():
-    compose = (ROOT / "ansible/roles/tradesignals/templates/docker-compose.yml.j2").read_text()
-    assert re.findall(r"^\s+restart: (.+)$", compose, re.M) == ["on-failure"]
+    unit = (ROOT / "ansible/roles/tradesignals/templates/tradesignals.container.j2").read_text()
+    assert re.findall(r"^Restart=(.+)$", unit, re.M) == ["on-failure"]
+
+
+def test_the_vm_never_executes_orders():
+    unit = (ROOT / "ansible/roles/tradesignals/templates/tradesignals.container.j2").read_text()
+    directives = [line for line in unit.splitlines() if not line.startswith("#")]
+    assert not any("--execute" in line for line in directives)
 
 
 def test_workflow_actions_are_pinned_and_pull_requests_cannot_publish():

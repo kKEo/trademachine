@@ -1,0 +1,40 @@
+# {{ ansible_managed }}
+# Podman Quadlet: systemd turns this file into tradesignals.service at every daemon-reload.
+{% set args = ['--data', ts_data, '--symbols', ts_symbols, '--strategy', ts_strategy] %}
+{% if ts_broker %}{% set args = args + ['--broker', ts_broker] %}{% endif %}
+{% if ts_timeframe %}{% set args = args + ['--timeframe', ts_timeframe] %}{% endif %}
+{% if ts_verbose | bool %}{% set args = args + ['--verbose'] %}{% endif %}
+{% set args = args + ['--console', '--console-port', ts_console_port | string] %}
+[Unit]
+Description=tradesignals (signal engine + admin console, Podman)
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+ContainerName=tradesignals
+Image=localhost/tradesignals:{{ ts_revision }}
+Pull=never
+# Signal-only: --execute is never passed by this deployment.
+Exec={{ args | join(' ') }}
+EnvironmentFile={{ ts_dir }}/tradesignals.env
+Environment=TRADESIGNALS_DB=/data/tradesignals.db
+# The console binds 127.0.0.1 inside the container; host networking makes that the
+# VM's loopback, reached only through an SSH tunnel. No port is published.
+Network=host
+Volume={{ ts_data_dir }}:/data
+ReadOnly=true
+Tmpfs=/tmp
+NoNewPrivileges=true
+DropCapability=ALL
+LogDriver=journald
+PodmanArgs=--stop-timeout=30
+
+[Service]
+# Exit 0 is a deliberate stop (kill switch included) and stays stopped; a failure is retried.
+Restart=on-failure
+RestartSec=15
+TimeoutStartSec=300
+TimeoutStopSec=45
+
+[Install]
+WantedBy=multi-user.target
