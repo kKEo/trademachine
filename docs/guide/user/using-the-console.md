@@ -33,7 +33,7 @@ The stripe down the left edge tells you what the program is allowed to do: blue 
 
 **Overview** is the first thing you see: what the account is worth, how today is going, how far you are below the best value of this session, your open positions, and the latest signals and orders. The line at the very top shows the latest price of each stock you follow.
 
-**Portfolio** lists your positions with their profit or loss and how much of the portfolio each one is. Below it, "Trade history" pairs every buy with the sell that closed it and adds up what you actually made or lost. When actions are unlocked you can close a position here, cancel an order that has not filled yet, or place an order yourself.
+**Portfolio** lists your positions with their profit or loss and how much of the portfolio each one is. Below it, "Trade history" pairs every buy with the sell that closed it and adds up what you actually made or lost. It counts one account at a time and says which: pretend money is never added to a broker account. A pretend trade marked "session ended" was still open when the program stopped, so it has no result. When actions are unlocked you can close a position here, cancel an order that has not filled yet, or place an order yourself.
 
 **Markets** is for watching trends. Each stock gets a small price line, a plain word for its trend (rising when the short average is above the long one, falling when it is below) and a momentum reading. Click a stock for a full chart:
 
