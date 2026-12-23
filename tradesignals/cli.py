@@ -14,8 +14,11 @@ import asyncio
 import logging
 import os
 import signal
+import sqlite3
+from collections.abc import Callable
 
 from . import __version__
+from .config import ConfigError, env_port, port, positive
 from .engine import SignalEngine
 from .events import EventBus
 from .interfaces import Broker
@@ -31,6 +34,22 @@ _EXAMPLES = (__doc__ or "").split("Examples:", 1)[-1]
 
 DEFAULT_CONSOLE_PORT = 8788
 DEFAULT_CONSOLE_DB = "data/tradesignals.db"
+
+
+class StartupError(Exception):
+    """tradesignals cannot start. ``args[0]`` says what to do; the cause is the detail."""
+
+
+def _arg(parse: Callable[[str], float]) -> Callable[[str], float]:
+    """Let argparse show the parser's own explanation instead of 'invalid value'."""
+
+    def convert(raw: str) -> float:
+        try:
+            return parse(raw)
+        except ValueError as e:
+            raise argparse.ArgumentTypeError(f"{raw!r} {e}") from None
+
+    return convert
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -64,7 +83,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--qty",
-        type=float,
+        type=_arg(positive),
         default=1.0,
         help="target position size in shares, scaled by signal strength (default: %(default)s)",
     )
@@ -84,7 +103,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--console-port",
-        type=int,
+        type=_arg(port),
         default=None,
         metavar="PORT",
         help=f"port for --console (default: $CONSOLE_PORT, else {DEFAULT_CONSOLE_PORT})",
@@ -134,6 +153,9 @@ def _paper_mark_callback(broker: Broker | None):
 
 async def _run(args: argparse.Namespace) -> None:
     symbols = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
+    if not symbols:
+        raise StartupError("give at least one symbol, for example --symbols AAPL,MSFT")
+    console_port = args.console_port or (env_port("CONSOLE_PORT", DEFAULT_CONSOLE_PORT) if args.console else 0)
     kwargs = {"timeframe": Timeframe(args.timeframe)} if args.timeframe else {}
     strategy = REGISTRY[args.strategy](symbols, **kwargs)
 
@@ -164,7 +186,13 @@ async def _run(args: argparse.Namespace) -> None:
     store: Store | None = None
     writer: StoreWriter | None = None
     if db_path and bus:
-        store = Store(db_path)
+        try:
+            store = Store(db_path)
+        except (OSError, sqlite3.Error) as e:
+            raise StartupError(
+                f"the database {db_path} cannot be opened; check that it is a file in a folder you may write to, "
+                "or choose another one with --db"
+            ) from e
         pruned = store.prune()
         if any(pruned.values()):
             log.info("pruned old rows: %s", pruned)
@@ -182,13 +210,21 @@ async def _run(args: argparse.Namespace) -> None:
 
     console = None
     if args.console and store and writer and bus:
-        console = _start_console(args, engine, store, writer, bus)
+        console = _start_console(console_port, engine, store, writer, bus)
 
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, engine.stop)  # clean stop: cancels nothing, flattens nothing
     try:
         await engine.run()
+    except Exception as e:
+        if engine.started_at is not None:
+            raise  # it was running: this is a fault to look into, not a start-up problem
+        names = " and ".join(dict.fromkeys(p.name for p in (data, broker) if p))
+        raise StartupError(
+            f"the connection to {names} failed; check your internet connection, the login details in .env "
+            "and whether the service is available, then start again"
+        ) from e
     finally:
         if console:
             service, server = console
@@ -200,14 +236,13 @@ async def _run(args: argparse.Namespace) -> None:
             store.close()
 
 
-def _start_console(args: argparse.Namespace, engine: SignalEngine, store: Store, writer: StoreWriter, bus: EventBus):
+def _start_console(port: int, engine: SignalEngine, store: Store, writer: StoreWriter, bus: EventBus):
     """Start the admin console next to the engine. Returns (service, server), or None if it cannot run."""
     try:
         from .console import ConsoleServer, ConsoleService, create_app
     except ImportError as e:
         raise SystemExit(f"--console needs the console extra: pip install -e '.[console]' ({e})") from e
 
-    port = args.console_port or int(os.environ.get("CONSOLE_PORT") or DEFAULT_CONSOLE_PORT)
     token = os.environ.get("CONSOLE_TOKEN") or None
     service = ConsoleService(engine, store, bus, run_id=writer.run_id)
     service.start(writer)
@@ -226,7 +261,24 @@ def main() -> None:
         pass
     args = build_parser().parse_args()
     configure_logging(args.verbose)
-    asyncio.run(_run(args))
+    try:
+        asyncio.run(_run(args))
+    except (ConfigError, StartupError, ModuleNotFoundError) as e:
+        what_to_do, detail = _explain(e)
+        log.debug("start-up failed", exc_info=True)
+        more = "" if detail is None else f"\n  Detail: {detail} (run again with -v for the full traceback)"
+        raise SystemExit(f"tradesignals could not start: {what_to_do}{more}") from e
+
+
+def _explain(e: Exception) -> tuple[str, str | None]:
+    """What the operator should do about a start-up error, and the raw error if it adds anything."""
+    if isinstance(e, ModuleNotFoundError):
+        package = (e.name or "").split(".")[0]
+        if package != "alpaca":
+            raise e
+        return "the Alpaca package is not installed; run: pip install -e '.[alpaca]'", str(e)
+    cause = e.__cause__ if isinstance(e, StartupError) else None
+    return str(e), None if cause is None else f"{type(cause).__name__}: {cause}"
 
 
 if __name__ == "__main__":
