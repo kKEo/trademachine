@@ -24,7 +24,7 @@ Every restart is a cold process:
 
 ## At the open
 
-The warm-up window is three times the strategy's need, measured backwards from the wall clock (`tradesignals/engine.py:491`). A 1-minute `sma_cross` started within 31 minutes of the open has fewer than 31 bars of today and starts cold; it begins signalling about half an hour later. A 5-minute `rsi_reversion` reaches into the previous session and is ready at once. The first live bar after warm-up may be partial because warm-up history can include the bucket in progress.
+The warm-up window is three times the strategy's need, measured backwards from the wall clock (`tradesignals/engine.py:493`). A 1-minute `sma_cross` started within 31 minutes of the open has fewer than 31 bars of today and starts cold; it begins signalling about half an hour later. A 5-minute `rsi_reversion` reaches into the previous session and is ready at once. The first live bar after warm-up may be partial because warm-up history can include the bucket in progress.
 
 ## When the data stream dies
 
@@ -63,8 +63,8 @@ Nothing to back up: `.env` is the only state, and the broker holds the positions
 | Every entry is `RISK REJECT ... halted` | loss halt latched | `tradesignals/risk.py:76-84` | exits still pass; resume from the console's Risk page once you have looked, or restart |
 | `RISK REJECT sell ... notional` | sale blocked by the notional cap | `tradesignals/risk.py:65` | raise the cap for the exit, restart, or close in the app |
 | `RISK REJECT ... stale quote` persistently | feed stalled or thin instrument | `tradesignals/risk.py:63` | restart; consider a larger `RISK_MAX_QUOTE_AGE_SEC` |
-| A signal is a `no-op` although the position looks wrong | an earlier order for the symbol is still in flight and already counted | `tradesignals/engine.py:683` | wait for the fill, or cancel the open order on the console's Portfolio page |
-| `TypeError` from Alpaca positions | `None` numeric fields | `tradesignals/providers/alpaca.py:236-240` | fixed by `_opt_float`; report if seen again |
+| A signal is a `no-op` although the position looks wrong | an earlier order for the symbol is still in flight and already counted | `tradesignals/engine.py:688` | wait for the fill, or cancel the open order on the console's Portfolio page |
+| `TypeError` from Alpaca positions | `None` numeric fields | `tradesignals/providers/alpaca.py:244-248` | fixed by `_opt_float`; report if seen again |
 | `xtb ping failed` every 10 s | main socket dead | `tradesignals/providers/xtb.py:138-144` | restart; no reconnect exists |
 | Process will not exit on `Ctrl-C` | XTB logout blocked on `recv` | `XtbSession.close()` | `SIGKILL`; nothing is lost |
 | Windows: error about signal handlers at start | unsupported platform | `tradesignals/cli.py:189` | use WSL |

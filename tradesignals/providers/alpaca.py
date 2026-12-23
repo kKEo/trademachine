@@ -229,6 +229,14 @@ class AlpacaBroker(Broker):
     async def get_order(self, order_id: str) -> Order:
         return _to_order(await asyncio.to_thread(self._client.get_order_by_id, order_id))
 
+    async def find_order(self, client_order_id: str) -> Order | None:
+        try:
+            return _to_order(await asyncio.to_thread(self._client.get_order_by_client_id, client_order_id))
+        except Exception as e:  # noqa: BLE001 - alpaca-py is optional, so its APIError is not importable here
+            if getattr(e, "status_code", None) == 404:
+                return None
+            raise
+
     async def get_positions(self) -> list[Position]:
         ps = await asyncio.to_thread(self._client.get_all_positions)
         return [

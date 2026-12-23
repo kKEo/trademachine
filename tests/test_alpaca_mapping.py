@@ -121,3 +121,22 @@ async def test_cancel_all_raises_when_alpaca_could_not_cancel_an_order():
         await b.cancel_all()
     Client.replies = [Reply("a", 200)]
     await b.cancel_all()
+
+
+async def test_find_order_returns_none_only_when_alpaca_says_not_found():
+    class ApiError(Exception):
+        def __init__(self, status_code):
+            self.status_code = status_code
+
+    class Client:
+        error = ApiError(404)
+
+        def get_order_by_client_id(self, client_id):
+            raise self.error
+
+    b = AlpacaBroker.__new__(AlpacaBroker)
+    b._client = Client()
+    assert await b.find_order("c-1") is None
+    Client.error = ApiError(503)
+    with pytest.raises(ApiError):
+        await b.find_order("c-1")

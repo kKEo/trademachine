@@ -45,7 +45,7 @@ The console token is read from `CONSOLE_TOKEN` in the environment or `.env`, nev
 |---|---|
 | no `--broker`, no `--execute` | signal-only; no credentials needed beyond the data provider's |
 | `--broker X`, no `--execute` | connects to the broker (credentials required), logs positions and `ORDER UPDATE` lines, sends nothing |
-| `--execute`, no `--broker` | silently signal-only (`tradesignals/engine.py:133`); the CLI logs `--execute given without --broker: running signal-only` |
+| `--execute`, no `--broker` | silently signal-only (`tradesignals/engine.py:134`); the CLI logs `--execute given without --broker: running signal-only` |
 | `--execute --broker paper` | trades the in-memory paper broker; logs `EXECUTE mode: broker=paper paper=True` |
 | `--execute --broker alpaca` with `ALPACA_PAPER=true` | trades the Alpaca paper account |
 | `--execute --broker alpaca` with `ALPACA_PAPER=false` | refused: `refusing --execute: broker 'alpaca' is configured for a LIVE account ...`, exit 1 |

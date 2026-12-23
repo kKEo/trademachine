@@ -9,7 +9,7 @@ A provider is one or two classes behind the interfaces in `tradesignals/interfac
 | Member | Do this |
 |---|---|
 | `name` | short lowercase id, used in `Tick.source`/`Bar.source` and logs |
-| `pushes_bars` | set `True` if the provider streams bars itself; the engine then never builds bars from ticks for you (`tradesignals/engine.py:149`) |
+| `pushes_bars` | set `True` if the provider streams bars itself; the engine then never builds bars from ticks for you (`tradesignals/engine.py:150`) |
 | `connect()` / `close()` | open and close sockets; `close()` must be safe to call after a failed `connect()` |
 | `subscribe(symbols)` | subscribe once; the engine calls it once with the union of all strategies' symbols |
 | `stream()` | async generator of canonical `Tick` and `Bar` events; let exceptions propagate (the engine logs them and stops) rather than swallowing them |
@@ -22,7 +22,7 @@ A provider is one or two classes behind the interfaces in `tradesignals/interfac
 | `name` | as above |
 | `paper` | set from your configuration; **leave it `False` unless you know the account is paper/demo**, because the CLI's live guard reads it (`tradesignals/cli.py:108`) |
 | `submit_order(req)` | translate `OrderRequest` (market or limit, DAY or GTC, `client_order_id`) and return an `Order` with the best status you can know at return time |
-| `cancel_order(id)` / `cancel_all()` | cancel pending orders; document the scope (own orders vs account-wide). `cancel_all()` tries every order, then raises if any could not be cancelled. Set `Order.type`, and make `get_order()` report a cancelled order as `CANCELLED`: exits wait for it |
+| `cancel_order(id)` / `cancel_all()` | cancel pending orders; document the scope (own orders vs account-wide). `cancel_all()` tries every order, then raises if any could not be cancelled. Set `Order.type`, and make `get_order()` report a cancelled order as `CANCELLED`: exits wait for it. Implement `find_order(client_order_id)` if the broker can search by your id: return `None` when the order is not there, raise when you cannot tell |
 | `get_order(id)` | fresh status |
 | `get_positions()` | one `Position` per symbol, signed qty, average price; `market_value`/`unrealized_pnl` optional |
 | `get_account()` | equity, cash, buying power, currency |

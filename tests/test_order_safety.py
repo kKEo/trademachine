@@ -13,6 +13,7 @@ from tradesignals.events import EventBus, OutcomeKind, SignalOutcome
 from tradesignals.models import OrderRequest, OrderStatus, OrderType, Position, Side, SignalKind
 from tradesignals.providers.fake import PaperBroker
 from tradesignals.risk import RiskLimits
+from tradesignals.strategies import SmaCross
 
 
 class BookBroker(RestingBroker):
@@ -145,7 +146,7 @@ async def test_fill_that_overtakes_the_submit_reply_leaves_no_ghost_order():
 
 
 async def test_fill_without_any_update_is_not_counted_twice():
-    eng, broker = live_engine(BookBroker())  # nobody consumes the updates: as if they were still queued
+    eng, broker = live_engine(FillBeforeReply())  # nobody consumes the updates: as if they were still queued
     await eng._emit(sig(SignalKind.LONG))
     await eng._emit(sig(SignalKind.FLAT))
     assert broker.market_orders() == [(Side.BUY, 3), (Side.SELL, 3)] and broker.qty() == 0
@@ -241,7 +242,7 @@ async def test_newer_signal_pause_or_flatten_replaces_the_retry():
     assert eng._exit_retries == {}
 
     eng, broker = live_engine(Flaky())
-    await eng._emit(sig(SignalKind.FLAT))
+    await eng._emit(sig(SignalKind.FLAT), strategy=eng.strategies[0])
     eng.pause_strategy("sma_cross-1")
     due(eng)
     await eng._retry_due_exits()
@@ -265,6 +266,97 @@ async def test_exit_rejected_later_by_the_broker_is_retried_but_a_cancelled_one_
         await asyncio.sleep(0.01)
         assert ("AAPL" in eng._exit_retries) is retried
         updates.cancel()
+
+
+async def test_retry_belongs_to_one_strategy_instance_not_to_its_name():
+    eng, broker = live_engine(Flaky())
+    twin = SmaCross(["AAPL"])
+    await eng.add_strategy(twin, warmup=False)
+    await eng._emit(sig(SignalKind.FLAT), strategy=twin)
+    eng.pause_strategy("sma_cross-2")  # sma_cross-1 keeps running and must not keep the retry alive
+    due(eng)
+    await eng._retry_due_exits()
+    assert eng._exit_retries == {} and broker.submitted == []
+
+
+async def test_pausing_while_the_retry_waits_for_the_lock_stops_it():
+    eng, broker = live_engine(Flaky())
+    await eng._emit(sig(SignalKind.FLAT), strategy=eng.strategies[0])
+    due(eng)
+    async with eng._order_lock:
+        waiting = asyncio.create_task(eng._retry_due_exits())
+        await asyncio.sleep(0.01)
+        eng.pause_strategy("sma_cross-1")
+    await waiting
+    assert eng._exit_retries == {} and broker.submitted == []
+
+
+async def test_nothing_is_sent_while_an_order_in_flight_cannot_be_read():
+    """The position may already contain its fill: counting both would sell twice."""
+    eng, broker = live_engine(FillBeforeReply())
+    await eng._emit(sig(SignalKind.LONG))  # filled, but the update is still queued
+    assert len(eng.open_orders) == 1
+
+    async def down(order_id):
+        raise RuntimeError("503")
+
+    works, broker.get_order = broker.get_order, down
+    [(_, order, detail)] = await eng.flatten()
+    assert order is None and "broker's app" in detail
+    await eng._emit(sig(SignalKind.FLAT))
+    assert broker.market_orders() == [(Side.BUY, 3)]
+    broker.get_order = works
+    due(eng)
+    await eng._retry_due_exits()
+    assert broker.qty() == 0 and len(broker.submitted) == 2
+
+
+class LostReply(RestingBroker):
+    """Places the order, then fails. ``lookup``: "found", "unknown" (cannot search) or "down"."""
+
+    def __init__(self, lookup="found", update_first=False):
+        super().__init__()
+        self.lookup, self.update_first = lookup, update_first
+
+    async def submit_order(self, req):
+        order = await super().submit_order(req)
+        if self.update_first:
+            await self._updates.put(replace(order))
+            await asyncio.sleep(0.01)
+        raise RuntimeError("timeout")
+
+    async def find_order(self, client_order_id):
+        if self.lookup == "down":
+            raise RuntimeError("503")
+        if self.lookup == "found":
+            return next((replace(o) for o in self.orders.values() if o.client_order_id == client_order_id), None)
+        return None
+
+
+async def test_entry_whose_reply_was_lost_is_found_and_not_duplicated():
+    eng, broker = live_engine(LostReply())
+    await eng._emit(sig(SignalKind.LONG))
+    assert len(eng.open_orders) == 1 and len(eng.orders) == 1
+    await eng._emit(sig(SignalKind.LONG))
+    assert len(broker.submitted) == 1
+
+
+async def test_update_that_arrives_before_the_submit_error_identifies_the_order():
+    eng, broker = live_engine(LostReply(lookup="unknown", update_first=True))
+    updates = asyncio.create_task(eng._consume_order_updates())
+    order, kind, _ = await eng.submit_manual(OrderRequest("AAPL", Side.BUY, 1))
+    assert order is not None and kind == OutcomeKind.ORDER and len(eng.open_orders) == 1
+    updates.cancel()
+
+
+async def test_symbol_is_blocked_until_an_unanswered_submit_is_resolved():
+    eng, broker = live_engine(LostReply(lookup="down"))
+    await eng._emit(sig(SignalKind.LONG))
+    order, _, why = await eng.submit_manual(OrderRequest("AAPL", Side.BUY, 1))
+    assert order is None and "broker's app" in why and len(broker.submitted) == 1
+    broker.lookup = "found"
+    await eng._emit(sig(SignalKind.LONG))  # found now, and it already covers the target
+    assert len(broker.submitted) == 1 and len(eng.open_orders) == 1
 
 
 async def test_failed_entry_is_not_retried():
