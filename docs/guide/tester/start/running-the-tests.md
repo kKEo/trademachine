@@ -15,7 +15,7 @@ Expected tail of the output:
 ```text
 ........................................................................ [ 68%]
 .................................                                        [100%]
-348 passed in 14s
+350 passed in 14s
 ```
 
 The count grows as tests are added; what matters is `passed` with no `failed`, `error` or `skipped` (one test, `tests/test_alpaca_mapping.py::test_timeframe_lookup_against_real_alpaca_enum`, skips itself when the `alpaca` extra is not installed; with the install line above it runs).

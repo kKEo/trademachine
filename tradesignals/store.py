@@ -632,15 +632,23 @@ class StoreWriter:
             first = await self._sub.get()
             await self._write([first, *self._take()])
 
+    def _lost(self, batch: list[Event], e: BaseException) -> None:
+        self.failed_batches += 1
+        log.error("could not persist %d events; they are lost", len(batch), exc_info=e)
+
     async def _write(self, batch: list[Event]) -> None:
+        job = asyncio.ensure_future(asyncio.to_thread(self.store.apply, self.run_id, batch))
         try:
-            # shield: a cancelled writer must not abandon a transaction half-way through a batch
-            await asyncio.shield(asyncio.to_thread(self.store.apply, self.run_id, batch))
+            await asyncio.shield(job)
         except asyncio.CancelledError:
+            # Stopping: the database is closed next, so let the batch finish first. wait() does not
+            # raise the write's own error, which would replace the cancellation and keep us running.
+            await asyncio.wait({job})
+            if e := job.exception():
+                self._lost(batch, e)
             raise
-        except Exception:  # noqa: BLE001 - persistence must never take the engine down
-            self.failed_batches += 1
-            log.exception("could not persist %d events; they are lost", len(batch))
+        except Exception as e:  # noqa: BLE001 - persistence must never take the engine down
+            self._lost(batch, e)
             return
         for listener in self.listeners:
             try:
