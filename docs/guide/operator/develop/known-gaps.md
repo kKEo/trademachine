@@ -33,7 +33,7 @@ Status tags: **verified in code**, **library** (verified against library source)
 | M10 | No order throttle, cooldown or hysteresis; a strategy that flips every bar trades every bar. | `tradesignals/engine.py:597-608` | verified in code |
 | M11 | `on_signal` callbacks returning a Future (not a coroutine) are not awaited; an exception in a callback or strategy drops the order for that event. | `tradesignals/engine.py:603-608`, `tradesignals/engine.py:529-545` | verified in code |
 | M12 | Quotes are not validated: a zero or crossed bid/ask produces a garbage mid that flows into bars, marks and the notional check. Naive datetimes are not rejected at the engine boundary. | `tradesignals/providers/alpaca.py:164-167`, `tradesignals/providers/xtb.py:173-180`, `tradesignals/bars.py:17` | verified in code |
-| M13 | **Partly fixed.** `engine.signals` and `engine.orders` keep the latest 1000 entries (the database keeps everything). The adapters' queues still grow without bound. | `tradesignals/engine.py:70`, `tradesignals/providers/alpaca.py:147`, `tradesignals/providers/fake.py:88` | verified in code (`tests/test_events_store.py::test_engine_without_bus_is_unchanged_and_history_is_bounded`) |
+| M13 | **Partly fixed.** `engine.signals` and `engine.orders` keep the latest 1000 entries (the database keeps everything). The adapters' queues still grow without bound. | `tradesignals/engine.py:68`, `tradesignals/providers/alpaca.py:147`, `tradesignals/providers/fake.py:88` | verified in code (`tests/test_events_store.py::test_engine_without_bus_is_unchanged_and_history_is_bounded`) |
 | M14 | With a non-editable install, `.env` in the working directory is not found: python-dotenv searches upward from the calling module's directory. | `tradesignals/cli.py:271` | library |
 | M15 | Windows is unsupported (`loop.add_signal_handler`). | `tradesignals/cli.py:221` | verified in code |
 
@@ -47,7 +47,7 @@ Status tags: **verified in code**, **library** (verified against library source)
 | L4 | Alpaca bypasses `SymbolMapper`; `Order.raw` carries provider objects upward despite the models docstring. | `tradesignals/providers/alpaca.py:118-131` | verified in code |
 | L5 | Unused by the built-in strategies: `EMA`, `SignalKind.SHORT`, `OrderType.LIMIT`, `TimeInForce.GTC`, `Strategy.on_tick`. | `tradesignals/indicators.py:30` | verified in code |
 | L6 | `Signal.strength` is unvalidated; `SMA(0)` divides by zero; `SmaCross` does not check `fast < slow`; RSI on a flat series reads 100 and triggers FLAT. | `tradesignals/models.py:150`, `tradesignals/indicators.py:69-70` | verified in code |
-| L7 | `CLAUDE.md`'s import allow-list omits `bars.py` and `indicators.py`, which the engine and strategies import; nothing enforces the rule. The README's pipeline diagram lists "Replay" as a provider although it is not a CLI data source. | `tradesignals/engine.py:30`, `README.md` | verified in code |
+| L7 | **Partly fixed.** `CLAUDE.md`'s import list now names `bars.py`, `indicators.py` and `events.py`; nothing enforces the rule. The README's pipeline diagram lists "Replay" as a provider although it is not a CLI data source. | `tradesignals/engine.py:30`, `README.md` | verified in code |
 | L8 | **Partly fixed.** CI and the container image install hash-checked versions from the lock files. Still open: the container base image and the build tools are not locked, and the paper flags are trusted without asking the broker for the account type. | `requirements.lock`, `Dockerfile` | verified in code (`tests/test_deployment.py`) |
 
 ## Admin console: what it does not do
@@ -78,7 +78,7 @@ Found while building the console (`tradesignals/console/`, `tradesignals/tui.py`
 | 5. Position sizing by volatility or fraction of equity | not started; `--qty` × strength only |
 | 6. Verify the XTB suffix via `getAllSymbols` at startup and fail fast | not started; a wrong suffix is silent |
 
-Suggested order: H4 (reconnect with backoff), then M1 to M3, then the console gaps below. H1, H2, H3 and M5 were closed while building the admin console.
+Suggested order: H4 (reconnect with backoff, and an alarm for a long silence), then keeping a halt across restarts (H7, C2) before the VM ever runs with `--execute`, then M1 to M3 and the console gaps above.
 
 ## Resolved during the documentation pass
 

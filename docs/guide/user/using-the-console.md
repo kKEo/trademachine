@@ -84,6 +84,6 @@ It shows the account, prices, positions and the latest signals and orders. Press
 
 - The console trades paper and demo accounts only. On a live account it lets you halt and use the kill switch, nothing else.
 - Every order placed from the console goes through the same safety limits as the strategies' orders.
-- Times are shown in UTC, like the rest of the program.
+- Times in the console are UTC; the lines printed in the terminal use your computer's local time.
 - The "change" next to each price is measured from when the program started, not from yesterday's close.
 - If the page says "Engine stopped" or "Reconnecting", the program is no longer running or is restarting; the record stays in the database.

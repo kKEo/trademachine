@@ -39,11 +39,11 @@ Executing against a live account is refused unless you also pass `--allow-live`.
 
 ## Stopping
 
-Press `Ctrl-C` (or send the process a termination signal). The program stops cleanly: it closes its connections and exits. It does **not** cancel open orders and it does **not** sell what you hold. On the pretend paper broker that does not matter, because the pretend account disappears with the program. On a broker account, whatever position the last signal created is still there; close it in the broker's own app if you do not want to keep it.
+Press `Ctrl-C` (or send the process a termination signal). The program stops cleanly: it closes its connections and exits. If it stops because something went wrong, the last lines say what to do. It does **not** cancel open orders and it does **not** sell what you hold. On the pretend paper broker that does not matter, because the pretend account disappears with the program. On a broker account, whatever position the last signal created is still there; close it in the broker's own app if you do not want to keep it.
 
 ## Restarting
 
-Nothing is remembered between runs. On start the program re-reads your positions from the broker (if you named one) and re-fetches history for the strategy. Two consequences:
+The program itself starts afresh every time: a trading halt, limits changed in the console and strategies added there are gone. With `--console` or `--db` the record of past signals, orders and trades is kept. On start the program re-reads your positions from the broker (if you named one) and re-fetches history for the strategy. Two consequences:
 
 - `sma_cross` will not re-announce the position you are already in. It waits for the *next* crossover. If you hold shares from a previous run and the next signal is FLAT, it sells them; if the next signal is LONG and you already hold the target amount, it does nothing.
 - `rsi_reversion` can believe it is "in" a trade from the warm-up history even if you hold nothing, and then its next LONG signal does not fire until it has first said FLAT. If that happens, restart with `--no-warmup`.

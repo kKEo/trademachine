@@ -18,7 +18,7 @@ This chapter lists each control that stands between a signal and real money, wha
 | Exit retry | A strategy's failed exit is tried again, 5 seconds to 5 minutes apart (`tradesignals/engine.py:681`). | Forgotten on restart; stops when the strategy is paused or removed. | `tests/test_order_safety.py::test_failed_exit_is_retried_until_the_position_is_closed` |
 | Console access | The console binds to `127.0.0.1`, refuses foreign `Host` and `Origin` headers, and needs `CONSOLE_TOKEN` for anything that changes state; without a token it is view only. Trading actions are refused on a live account. | Anyone with a shell on the machine and the token can act; there are no user accounts. | `tests/test_console.py::test_requests_with_a_foreign_host_header_are_refused`, `tests/test_controls.py::test_token_matrix_for_every_action`, `tests/test_controls.py::test_live_account_allows_halt_and_kill_switch_only` |
 | Clean stop on `Ctrl-C` | `SIGINT`/`SIGTERM` set the stop event; tasks are cancelled and connections closed (`tradesignals/cli.py:221`, `tradesignals/engine.py:166-211`). | Cancels and flattens nothing. | `tests/test_engine_robustness.py::test_run_closes_broker_even_if_data_close_fails` |
-| Stream failure handling | A failing data stream stops the engine with an ERROR line instead of hanging (`tradesignals/engine.py:529-545`). | It stops; it does not reconnect. Positions stay as they are. | `tests/test_engine_robustness.py::test_stream_failure_stops_engine_and_logs` |
+| Stream failure handling | A failing data stream stops the engine with an ERROR line instead of hanging (`tradesignals/engine.py:529-545`). | The program then exits with code 1, so a service manager can restart it; a restart clears a halt. XTB does not reconnect. Positions stay as they are. | `tests/test_engine_robustness.py::test_stream_failure_stops_engine_and_logs` |
 | Credential hygiene | Keys come from the environment, are never logged by the adapters, and `-v` cannot make the websockets library log frames (`tradesignals/cli.py:124-128`). | A `DEBUG` root logger configured by an embedding program would. | `tests/test_cli.py::test_verbose_only_raises_tradesignals_loggers` |
 | Duplicate-bar protection | Providers that push bars are never double-fed from ticks; late events are dropped (`tradesignals/engine.py:567`, `tradesignals/bars.py:47`). | Buckets before the first provider bar can be tick-built for an adapter that forgot `pushes_bars`. | `tests/test_engine_robustness.py::test_provider_that_declares_bars_never_builds_them_from_ticks`, `tests/test_bars.py` |
 
@@ -26,7 +26,7 @@ This chapter lists each control that stands between a signal and real money, wha
 
 - **Positions you did not open.** The engine corrects any position in a symbol it trades towards its own target.
 - **Order rate.** No throttle, cooldown or hysteresis.
-- **Reconnect.** Neither adapter reconnects after a failure; the engine stops (data) or continues blind (order updates).
+- **A long outage.** alpaca-py reconnects by itself for as long as it takes, and meanwhile nothing raises an alarm; XTB does not reconnect. When the data stream ends the engine stops; when only the order updates end it continues without them.
 - **Account type.** The paper flags are trusted; nothing asks the broker whether the account is paper.
 - **Currency.** Limits are plain numbers; the quote and account currencies may differ on XTB.
 

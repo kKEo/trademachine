@@ -33,8 +33,11 @@ Each probe has an expected outcome. A different outcome is a finding for the ope
 | SIP without a plan | `ALPACA_FEED=sip` | `tradesignals could not start: Alpaca refused the login; ...`, naming `ALPACA_FEED=iex`, exit 1 |
 | Unknown symbol | `--symbols ZZZZ` | warm-up `only 0 of 31 bars`, then silence; no error |
 | Hourly bars | `--timeframe 1h` | first `SIGNAL`, if any, carries a bar start on the UTC hour |
-| Notional cap on exit | hold 1 share, set `RISK_MAX_ORDER_NOTIONAL=1` and restart; wait for FLAT | `RISK REJECT sell 1.0 AAPL: notional ...`; position remains (known gap H1) |
-| Pull the network | disconnect Wi-Fi for 30 s during a run | Alpaca: alpaca-py reconnects by itself (watch for a gap, then events resume) or the run goes silent; XTB: `xtb ping failed` every 10 s, then restart by hand |
+| Notional cap on exit | hold 1 share, set `RISK_MAX_ORDER_NOTIONAL=1` and restart; wait for FLAT | the sale goes through: `ORDER ... sell 1.0000 AAPL`. A following LONG is `RISK REJECT buy ... notional` |
+| Pull the network | disconnect Wi-Fi for 30 s during a run | Alpaca: alpaca-py logs its attempts and events resume. XTB: either `tradesignals stopped: ...` with exit 1, or `xtb ping failed` every 10 s until you restart by hand |
+| Wrong keys | change one letter of `ALPACA_SECRET_KEY` | `tradesignals could not start: Alpaca refused the login; ...`, exit 1 |
+| Exit with a resting order | place a limit SELL far above the market from the console, then close the position there | the limit order is cancelled first, then the position is sold; nothing is left open |
+| Kill switch | on the Risk page type `STOP` | open orders cancelled, positions kept, exit 0 (`echo $?`) |
 | Module entry point | `python -m tradesignals --version` | `tradesignals 0.1.0` |
 | Windows | run on native Windows | fails at startup on signal handlers (unsupported) |
 | XTB demo login | `--data xtb --symbols AAPL` with demo credentials | either `XTB logged in (wss://ws.xtb.com/demo, demo=True)` and ticks, or a connection/login failure confirming the API is unavailable to your account; record which |

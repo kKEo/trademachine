@@ -2,7 +2,7 @@
 
 This guide is for people checking that a change to tradesignals is safe to merge: reviewers, contributors writing tests, and anyone probing the program by hand. It assumes you can run `pytest` and read a Python test; it does not assume you know the trading domain, which the [Operator guide](../operator/) covers.
 
-The suite is small and fast (about one second, no network) and it is the only gate the project has besides lint. Every page here names the command or the test file it talks about.
+The suite is small and fast (under half a minute, no network) and it is the only gate the project has besides lint. Every page here names the command or the test file it talks about.
 
 | Part | Read it when you need to... |
 |---|---|

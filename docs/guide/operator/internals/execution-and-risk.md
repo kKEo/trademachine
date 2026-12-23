@@ -10,7 +10,7 @@ This chapter follows a signal to the broker and back: how a target position beco
 
 `execute` is on only when both `--execute` was given *and* a broker exists (`tradesignals/engine.py:134`). `--execute` without `--broker` silently runs signal-only; the CLI logs a warning about it (`tradesignals/cli.py:171`).
 
-`_act()` (`tradesignals/engine.py:526-552`) sizes the order while holding the engine's order lock, so that a signal, a flatten and a manual order can never size against each other's half-finished work:
+`_act()` (`tradesignals/engine.py:610-668`) sizes the order while holding the engine's order lock, so that a signal, a flatten and a manual order can never size against each other's half-finished work:
 
 1. Re-reads any order that has been open for more than 30 seconds (`_reconcile_open_orders()`, `tradesignals/engine.py:831`), in case its push update was lost.
 2. Re-reads the positions, then every open order on the symbol, and repeats if an order moved in between (`_settle()`, `tradesignals/engine.py:740`), so a fill is never counted twice. If the broker does not return positions, or cannot say where an open order stands, nothing is sent and the outcome is `submit_failed`.

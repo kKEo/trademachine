@@ -40,9 +40,9 @@ With provider bars at 1 minute and a strategy at 5 minutes, the provider's bars 
 
 ## Multiple strategies
 
-The CLI runs one strategy. A program embedding the engine may pass several. Aggregators are keyed by `(symbol, timeframe)` and shared, so two strategies on the same symbol and timeframe feed the same aggregator once per strategy (`tradesignals/engine.py:553-570`): only the first strategy in the list receives the completed bar, and rolled-up volume is added once per strategy. Give each strategy its own timeframe or symbol set until this is fixed (listed in [Known gaps](../develop/known-gaps.md)).
+The CLI starts one strategy; more can be added from the console, or passed by a program embedding the engine. Aggregators are keyed by `(symbol, timeframe)` and shared: each is fed once per event, and its completed bar goes to every strategy on that timeframe (`tradesignals/engine.py:553-595`, `tests/test_management.py::test_two_strategies_on_one_symbol_and_timeframe_both_get_every_bar`).
 
-Events for symbols that no strategy handles are dropped silently (`tradesignals/engine.py:591`, `tradesignals/engine.py:591`). A wrong XTB suffix therefore produces zero events and no error.
+Events for symbols that no strategy handles are dropped silently (`tradesignals/engine.py:586-595`). A wrong XTB suffix therefore produces zero events and no error.
 
 ## Warm-up
 

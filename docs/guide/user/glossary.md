@@ -24,7 +24,9 @@ Words used in this guide, in the order you are likely to meet them.
 
 **Execute mode.** Started with `--execute`: signals become orders. Without it, nothing is ever sent.
 
-**Market order.** An order to buy or sell now at whatever the current price is. The only order type the program sends.
+**Market order.** An order to buy or sell now at whatever the current price is. The only type strategies send.
+
+**Limit order.** An order to buy or sell only at a given price or better; it can wait for days. You can place one from the admin console.
 
 **Position.** How many shares of a stock you hold. Negative means a short position.
 
@@ -34,13 +36,13 @@ Words used in this guide, in the order you are likely to meet them.
 
 **Order value / notional.** Shares times price. One of the risk limits caps it.
 
-**Risk limit.** One of five rules checked before every order: order value, position size, number of open positions, loss since start, and age of the last price.
+**Risk limit.** One of five rules checked before every order that adds risk: order value, position size, number of open positions, loss since start, and age of the last price.
 
 **Halt.** The state after the loss limit fires, the kill switch is pulled or you choose "Halt trading" in the admin console: no position can be opened or enlarged, but selling what you hold still works. It lasts until you resume from the console or restart.
 
 **Kill switch.** Halts trading, cancels orders that have not filled and stops the program; it does not close positions. You reach it from the admin console's Risk page or with `k` in the terminal view. `Ctrl-C` is a plain stop.
 
-**Stale quote.** A last price older than the limit (15 seconds by default). Orders are blocked while the quote is stale.
+**Stale quote.** A last price older than the limit (15 seconds by default). Orders that add risk are blocked while the quote is stale.
 
 **Symbol suffix (XTB).** The ending XTB adds to a ticker: `.US` for CFDs, `.US_9` usually for real stocks.
 

@@ -33,7 +33,7 @@ Read only when `--broker` is given (`tradesignals/cli.py:169`), through `RiskLim
 | `RISK_MAX_ORDER_NOTIONAL` | `2000` | number > 0 | reject when `qty × price > limit` (price = limit price if any, else the last mid) |
 | `RISK_MAX_POSITION_QTY` | `50` | number > 0 | reject when the resulting absolute position would exceed the limit |
 | `RISK_MAX_OPEN_POSITIONS` | `5` | whole number > 0 | reject a *new* symbol when this many positions already exist on the account |
-| `RISK_MAX_DAILY_LOSS` | `200` | number > 0 | halt every further order once equity has fallen this much below the equity read when the run started (or trading was resumed) |
+| `RISK_MAX_DAILY_LOSS` | `200` | number > 0 | halt: refuse every order that adds risk once equity has fallen this much below the equity read when the run started (or trading was resumed) |
 | `RISK_MAX_QUOTE_AGE_SEC` | `15` | number > 0 | reject when the last tick for the symbol is older than this (wall clock) |
 
 The order in which the rules run, and their reject strings, are in [Execution and risk](../internals/execution-and-risk.md).

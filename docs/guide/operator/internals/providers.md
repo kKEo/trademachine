@@ -7,7 +7,7 @@ This chapter describes the three adapters side by side: the in-memory reference 
 | Aspect | `PaperBroker` / `ReplayProvider` | Alpaca | XTB |
 |---|---|---|---|
 | Data events | whatever the replay list holds | quote ticks **and** 1-minute bars (`pushes_bars = True`) | quote ticks only |
-| `stream()` ends | when the list is exhausted (engine stops) | never | when the socket closes |
+| `stream()` ends | when the list is exhausted (engine stops, exit 0) | raises when alpaca-py gives up (exit 1) | raises when the socket closes (exit 1) |
 | `get_bars()` | filters the replay history by timeframe, `start` and inclusive `end` | REST, with `feed` matching the stream | `getChartLastRequest`, `end` filtered client-side |
 | `paper` attribute | `True` | `ALPACA_PAPER` | `XTB_DEMO` |
 | `submit_order()` returns | `FILLED` at once (or `REJECTED` for a non-marketable limit) | usually `NEW`/`ACCEPTED`, fills asynchronously | `FILLED`, `ACCEPTED` (pending limit) or `REJECTED` after one status poll |

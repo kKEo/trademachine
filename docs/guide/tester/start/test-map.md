@@ -2,7 +2,7 @@
 
 This page maps each product area to the tests that cover it, so that a reviewer can find the tests for a change in seconds and see where there are none. Names are checked against the files by `scripts/docs-check.py`.
 
-![Map of product areas to test coverage: the engine loop, bar aggregator, risk rules, paper broker, strategies, configuration parsing and the CLI guard are covered directly; the Alpaca and XTB adapters are covered through pure helpers and a fake session; live connectivity, reconnect and the kill switch end to end have no automated test.](../images/test-map.svg)
+![Map of product areas to test coverage: the engine loop, bar aggregator, risk rules, paper broker, strategies, configuration parsing and the CLI guard are covered directly; the Alpaca and XTB adapters are covered through pure helpers and a fake session; the admin console and the exit codes are covered directly; live connectivity and reconnect have no automated test.](../images/test-map.svg)
 
 ## Coverage map
 

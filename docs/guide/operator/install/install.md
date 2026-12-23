@@ -24,7 +24,7 @@ Extras:
 
 | Extra | Installs | Needed for |
 |---|---|---|
-| `alpaca` | `alpaca-py>=0.30` | `--data alpaca`, `--broker alpaca`. Imported lazily, so the package imports without it; selecting `alpaca` without the extra fails with `ModuleNotFoundError: No module named 'alpaca'`. |
+| `alpaca` | `alpaca-py>=0.30` | `--data alpaca`, `--broker alpaca`. Imported lazily, so the package imports without it; selecting `alpaca` without the extra stops the start with a message that names the install command. |
 | `console` | `fastapi`, `uvicorn`, `jinja2` | `--console`. Imported lazily; `--console` without the extra exits with a message naming it |
 | `tui` | `textual`, `httpx` | the `tradesignals-tui` command |
 | `dev` | `pytest`, `pytest-asyncio`, `ruff`, `httpx` | tests and lint. The suite also imports the console and the terminal UI, so install `.[alpaca,console,tui,dev]` to run all of it |

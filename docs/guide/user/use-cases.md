@@ -11,12 +11,12 @@ This page helps you decide whether tradesignals fits what you want to do. It is 
 
 ## Poor fits
 
-- **Real money.** The front page says prototype and means it. The [Trust and safety](trust-and-safety.md) page lists the reasons: no reconnect, halts that block exits, no awareness of orders in flight, no record of what happened.
+- **Real money.** The front page says prototype and means it. The [Trust and safety](trust-and-safety.md) page lists the reasons, among them: a halt sells nothing, a lost price feed stops the program, and it treats shares you bought yourself as its own.
 - **Many symbols.** Alpaca's free data feed allows 30 symbols on one connection. The program does not enforce that; the feed simply refuses beyond it.
 - **Backtesting.** There is no way to run a strategy over last month's prices yet. It is on the roadmap.
 - **Unattended running.** The program stops if the feed is lost for good, and nothing tells your phone. If you leave it running, wrap it in a service that restarts it, and check on it.
 - **Anything outside US stocks.** The symbol handling assumes US tickers, and the XTB side assumes the `.US` or `.US_9` suffixes.
-- **Precise fills or costs.** Bars built from quotes have no volume, orders are always market orders, and the pretend paper broker ignores spread and fees.
+- **Precise fills or costs.** Bars built from quotes have no volume, strategies always send market orders, and the pretend paper broker ignores spread and fees.
 
 ## A note on XTB
 

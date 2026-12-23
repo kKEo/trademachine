@@ -8,13 +8,13 @@ This chapter covers what you need from each provider before a run: the right kin
 
 **Feeds.** `ALPACA_FEED=iex` (default) is the free feed: one exchange's quotes and trades, up to 30 symbols on one websocket connection. `ALPACA_FEED=sip` is the consolidated feed and needs a paid data plan. The adapter passes the feed to both the live stream and the warm-up history request (`tradesignals/providers/alpaca.py:144`, `tradesignals/providers/alpaca.py:202`).
 
-> **Warning.** Subscribing to SIP without the plan makes alpaca-py's stream loop give up after an "insufficient subscription" error (verified against alpaca-py source). Nothing in this adapter notices; the engine stays up and simply receives nothing. If you see `engine running` and then silence during market hours with `ALPACA_FEED=sip`, that is why.
+> **Note.** `ALPACA_FEED=sip` without the plan stops the program with a message that says so: at startup when Alpaca refuses the login check, or as soon as alpaca-py's stream gives up with an "insufficient subscription" error (verified against alpaca-py source).
 
 **Hours.** IEX quotes flow during regular hours (9:30 to 16:00 New York time); outside them expect few or no events. The engine does not know market hours.
 
 **Symbols.** Passed through unchanged, upper-cased by the CLI. No `SymbolMapper` is involved. A symbol Alpaca does not know produces no events and no error.
 
-**Limits worth knowing.** Market orders only; fractional quantities are forwarded as given (Alpaca accepts fractional market orders in DAY time-in-force for eligible symbols); `cancel_all()` is account-wide.
+**Limits worth knowing.** Strategies send market orders only; limit orders can be placed from the console; fractional quantities are forwarded as given (Alpaca accepts fractional market orders in DAY time-in-force for eligible symbols); `cancel_all()` is account-wide.
 
 ## XTB
 
