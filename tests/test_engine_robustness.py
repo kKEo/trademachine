@@ -134,7 +134,7 @@ async def test_kill_switch_stops_even_if_cancel_all_fails():
     assert risk.halted and risk.halt_reason == "kill switch"
 
 
-async def test_run_closes_broker_even_if_data_close_fails():
+async def test_run_closes_broker_even_if_data_close_fails(caplog):
     class BadClose(ReplayProvider):
         async def close(self):
             raise RuntimeError("close failed")
@@ -147,9 +147,9 @@ async def test_run_closes_broker_even_if_data_close_fails():
 
     broker = Tracking()
     eng = SignalEngine(BadClose([]), [Recorder(["AAPL"])], broker=broker, warmup=False)
-    with pytest.raises(RuntimeError):
-        await eng.run()
+    await eng.run()  # a clean stop stays clean: a supervisor would restart a failure
     assert broker.closed
+    assert any("closing the replay connection failed" in r.getMessage() for r in caplog.records)
 
 
 async def test_execute_without_broker_is_signal_only():

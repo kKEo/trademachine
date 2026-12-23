@@ -180,6 +180,8 @@ class XtbData(MarketDataProvider):
                 _ms_to_dt(d["timestamp"]),
                 self.name,
             )
+        # The engine stops reading before it closes the socket, so getting here means XTB hung up.
+        raise ConnectionError("XTB closed the price stream")
 
     async def get_bars(
         self, symbol: str, timeframe: Timeframe, start: datetime, end: datetime | None = None

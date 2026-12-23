@@ -11,8 +11,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable
 from datetime import datetime, timezone
+from typing import Any
 
 from ..config import ConfigError, env_bool
 from ..interfaces import Broker, MarketDataProvider
@@ -72,6 +73,48 @@ def _creds() -> tuple[str, str, bool]:
     return key, sec, env_bool("ALPACA_PAPER", True)
 
 
+async def _check_login(call: Callable[..., Any], *args: Any) -> None:
+    """Fail at startup when Alpaca refuses us; its streams would only retry and log for ever.
+
+    Other errors are left to the streams, which reconnect by themselves.
+    """
+    try:
+        await asyncio.to_thread(call, *args)
+    except Exception as e:  # noqa: BLE001 - alpaca-py is optional, so its APIError is not importable here
+        if getattr(e, "status_code", None) in (401, 403):
+            raise ConfigError(
+                "Alpaca refused the login; check ALPACA_API_KEY and ALPACA_SECRET_KEY in .env (paper keys need "
+                f"ALPACA_PAPER=true), and use ALPACA_FEED=iex unless your plan includes sip (Alpaca said: {e})"
+            ) from e
+        log.warning("could not check the alpaca login, continuing: %s", e)
+
+
+class _StreamEnded:
+    """Queued behind the last event when a stream task ends, so the reader notices."""
+
+    def __init__(self, what: str, cause: BaseException | None):
+        self.what, self.cause = what, cause
+
+
+def _watch(task: asyncio.Task, q: asyncio.Queue, what: str) -> None:
+    def ended(t: asyncio.Task) -> None:
+        if not t.cancelled():  # cancelled: our own close()
+            q.put_nowait(_StreamEnded(what, t.exception()))
+
+    task.add_done_callback(ended)
+
+
+async def _read(q: asyncio.Queue) -> AsyncIterator[Any]:
+    while True:
+        item = await q.get()
+        if isinstance(item, _StreamEnded):
+            raise ConnectionError(
+                f"Alpaca ended the {item.what} stream for good; the log line above says why. Often the plan does "
+                "not include the feed (use ALPACA_FEED=iex)"
+            ) from item.cause
+        yield item
+
+
 def _to_order(o) -> Order:
     return Order(
         id=str(o.id),
@@ -101,10 +144,14 @@ class AlpacaData(MarketDataProvider):
         self._feed = DataFeed.SIP if os.environ.get("ALPACA_FEED", "iex").lower() == "sip" else DataFeed.IEX
         self._hist = StockHistoricalDataClient(key, sec)
         self._stream = StockDataStream(key, sec, feed=self._feed)
-        self._q: asyncio.Queue[Tick | Bar] = asyncio.Queue()
+        self._q: asyncio.Queue[Tick | Bar | _StreamEnded] = asyncio.Queue()
         self._task: asyncio.Task | None = None
 
-    async def connect(self) -> None: ...
+    async def connect(self) -> None:
+        from alpaca.data.requests import StockLatestQuoteRequest
+
+        req = StockLatestQuoteRequest(symbol_or_symbols="SPY", feed=self._feed)
+        await _check_login(self._hist.get_stock_latest_quote, req)
 
     async def close(self) -> None:
         if self._task:
@@ -137,11 +184,12 @@ class AlpacaData(MarketDataProvider):
         self._stream.subscribe_quotes(on_quote, *syms)
         self._stream.subscribe_bars(on_bar, *syms)
         self._task = asyncio.create_task(self._stream._run_forever())
+        _watch(self._task, self._q, "price")
         log.info("alpaca data: feed=%s symbols=%s", _enum_value(self._feed), syms)
 
     async def stream(self) -> AsyncIterator[Tick | Bar]:
-        while True:
-            yield await self._q.get()
+        async for ev in _read(self._q):
+            yield ev
 
     async def get_bars(
         self, symbol: str, timeframe: Timeframe, start: datetime, end: datetime | None = None
@@ -181,15 +229,18 @@ class AlpacaBroker(Broker):
         self.paper = paper
         self._client = TradingClient(key, sec, paper=paper)
         self._updates = TradingStream(key, sec, paper=paper)
-        self._q: asyncio.Queue[Order] = asyncio.Queue()
+        self._q: asyncio.Queue[Order | _StreamEnded] = asyncio.Queue()
         self._task: asyncio.Task | None = None
 
     async def connect(self) -> None:
+        await _check_login(self._client.get_account)
+
         async def on_update(u):
             await self._q.put(_to_order(u.order))
 
         self._updates.subscribe_trade_updates(on_update)
         self._task = asyncio.create_task(self._updates._run_forever())
+        _watch(self._task, self._q, "order update")
         log.info("alpaca broker connected (paper=%s)", self.paper)
 
     async def close(self) -> None:
@@ -258,5 +309,5 @@ class AlpacaBroker(Broker):
         return Account(float(a.equity), float(a.cash), float(a.buying_power), a.currency or "USD")
 
     async def order_updates(self) -> AsyncIterator[Order]:
-        while True:
-            yield await self._q.get()
+        async for o in _read(self._q):
+            yield o

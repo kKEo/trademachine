@@ -36,6 +36,10 @@ DEFAULT_CONSOLE_PORT = 8788
 DEFAULT_CONSOLE_DB = "data/tradesignals.db"
 
 
+class FeedLost(Exception):
+    """The market data stream failed while the engine was running; exit non-zero so a supervisor restarts it."""
+
+
 class StartupError(Exception):
     """tradesignals cannot start. ``args[0]`` says what to do; the cause is the detail."""
 
@@ -217,23 +221,31 @@ async def _run(args: argparse.Namespace) -> None:
         loop.add_signal_handler(sig, engine.stop)  # clean stop: cancels nothing, flattens nothing
     try:
         await engine.run()
+        if engine.feed_error and not engine.killed:
+            raise FeedLost(data.name) from engine.feed_error
     except Exception as e:
-        if engine.started_at is not None:
-            raise  # it was running: this is a fault to look into, not a start-up problem
+        if engine.killed:
+            log.exception("error after the kill switch; stopping as asked")
+            return  # exit 0: a supervisor must not start it again
+        if engine.started_at is not None or isinstance(e, ConfigError):
+            raise  # it was running (a fault to look into), or the message already says what to do
         names = " and ".join(dict.fromkeys(p.name for p in (data, broker) if p))
         raise StartupError(
             f"the connection to {names} failed; check your internet connection, the login details in .env "
             "and whether the service is available, then start again"
         ) from e
     finally:
-        if console:
-            service, server = console
-            await service.stop()
-            await server.stop()
-        if writer and store:
-            await writer.stop()
-            store.end_run(writer.run_id)
-            store.close()
+        try:
+            if console:
+                service, server = console
+                await service.stop()
+                await server.stop()
+            if writer and store:
+                await writer.stop()
+                store.end_run(writer.run_id)
+                store.close()
+        except Exception:  # noqa: BLE001 - trading is over; the exit code must say why the engine stopped
+            log.exception("shutting down the console or the database failed; the end of this run may be missing")
 
 
 def _start_console(port: int, engine: SignalEngine, store: Store, writer: StoreWriter, bus: EventBus):
@@ -263,6 +275,12 @@ def main() -> None:
     configure_logging(args.verbose)
     try:
         asyncio.run(_run(args))
+    except FeedLost as e:
+        raise SystemExit(
+            f"tradesignals stopped: the price stream from {e} ended. Check your internet connection, then start it "
+            "again. Your positions and open orders at the broker are unchanged."
+            f"\n  Detail: {type(e.__cause__).__name__}: {e.__cause__}"
+        ) from e
     except (ConfigError, StartupError, ModuleNotFoundError) as e:
         what_to_do, detail = _explain(e)
         log.debug("start-up failed", exc_info=True)

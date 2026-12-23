@@ -5,6 +5,8 @@ import sys
 import pytest
 
 from tradesignals import cli
+from tradesignals.engine import SignalEngine
+from tradesignals.models import utcnow
 from tradesignals.providers.fake import ReplayProvider
 
 
@@ -99,11 +101,12 @@ def test_console_port_flag_range(capsys):
 
 
 def test_errors_after_the_start_keep_their_traceback(replay, monkeypatch):
-    async def broken():
-        raise RuntimeError("close failed")
+    async def broken(self):
+        self.started_at = utcnow()
+        raise RuntimeError("engine bug")
 
-    replay.close = broken
+    monkeypatch.setattr(SignalEngine, "run", broken)
     monkeypatch.setattr(sys, "argv", ["tradesignals", "--data", "alpaca", "--symbols", "AAPL", "--no-warmup"])
     monkeypatch.delenv("TRADESIGNALS_DB", raising=False)
-    with pytest.raises(RuntimeError, match="close failed"):
+    with pytest.raises(RuntimeError, match="engine bug"):
         cli.main()

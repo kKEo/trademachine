@@ -160,6 +160,7 @@ class SignalEngine:
         self._exit_orders: dict[str, _ExitRetry] = {}  # strategy exits in flight, by order id
         self._unanswered: dict[str, tuple[OrderRequest, float]] = {}  # failed submits that may have got through
         self._killed = False
+        self.feed_error: Exception | None = None  # why the data stream failed, if it did
 
     # ------------------------------------------------------------------ lifecycle
     async def run(self) -> None:
@@ -201,15 +202,21 @@ class SignalEngine:
                 if self.broker:
                     await self._refresh_broker_state()  # final snapshot: the state the run ended in
                 self._publish_state()
-            try:
-                await self.data.close()
-            finally:
-                if self.broker:
-                    await self.broker.close()
+            for provider in (self.data, self.broker):
+                try:
+                    if provider:
+                        await provider.close()
+                except Exception:  # noqa: BLE001 - a failed goodbye must not turn a clean stop into a failure
+                    log.warning("closing the %s connection failed", provider.name, exc_info=True)
             log.info("engine stopped")
 
     def stop(self) -> None:
         self._stop.set()
+
+    @property
+    def killed(self) -> bool:
+        """True once the kill switch was pulled: this engine must not be started again automatically."""
+        return self._killed
 
     async def kill_switch(self) -> None:
         """Halt risk, cancel open orders, stop the loop. Positions are NOT flattened.
@@ -531,7 +538,8 @@ class SignalEngine:
                     log.exception("error handling %s", ev)
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
+            self.feed_error = e
             log.exception("data stream failed; stopping engine")
         finally:
             self.stop()  # end of stream or failure: without data there is nothing to do
