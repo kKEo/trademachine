@@ -4,8 +4,8 @@ from enum import Enum
 
 import pytest
 
-from tradesignals.models import OrderStatus, Side, Timeframe
-from tradesignals.providers.alpaca import _TF, _creds, _enum_value, _to_order
+from tradesignals.models import OrderStatus, OrderType, Side, Timeframe
+from tradesignals.providers.alpaca import _TF, AlpacaBroker, _creds, _enum_value, _to_order
 
 
 class FakeSide(str, Enum):
@@ -95,3 +95,29 @@ def test_creds_require_both_keys(monkeypatch):
     monkeypatch.setenv("ALPACA_SECRET_KEY", "s")
     with pytest.raises(RuntimeError):
         _creds()
+
+
+def test_to_order_maps_the_order_type():
+    o = FakeOrder(FakeSide.BUY, FakeStatus.FILLED)
+    assert _to_order(o).type == OrderType.MARKET
+    o.type = "limit"
+    assert _to_order(o).type == OrderType.LIMIT
+
+
+async def test_cancel_all_raises_when_alpaca_could_not_cancel_an_order():
+    class Reply:
+        def __init__(self, id, status):
+            self.id, self.status = id, status
+
+    class Client:
+        replies = [Reply("a", 200), Reply("b", 500)]
+
+        def cancel_orders(self):
+            return self.replies
+
+    b = AlpacaBroker.__new__(AlpacaBroker)  # no keys, no network
+    b._client = Client()
+    with pytest.raises(RuntimeError, match="b"):
+        await b.cancel_all()
+    Client.replies = [Reply("a", 200)]
+    await b.cancel_all()

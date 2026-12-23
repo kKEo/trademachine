@@ -81,6 +81,7 @@ def _to_order(o) -> Order:
         avg_fill_price=float(o.filled_avg_price) if o.filled_avg_price else None,
         source="alpaca",
         raw=o,
+        type=OrderType.LIMIT if "limit" in _enum_value(getattr(o, "type", None)) else OrderType.MARKET,
     )
 
 
@@ -220,7 +221,10 @@ class AlpacaBroker(Broker):
 
     async def cancel_all(self) -> None:
         """Cancels EVERY open order on the account, not only the ones this engine placed."""
-        await asyncio.to_thread(self._client.cancel_orders)
+        replies = await asyncio.to_thread(self._client.cancel_orders)
+        failed = [str(r.id) for r in replies or [] if not 200 <= r.status < 300]
+        if failed:
+            raise RuntimeError(f"alpaca could not cancel order(s) {', '.join(failed)}")
 
     async def get_order(self, order_id: str) -> Order:
         return _to_order(await asyncio.to_thread(self._client.get_order_by_id, order_id))

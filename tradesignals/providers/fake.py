@@ -140,6 +140,7 @@ class PaperBroker(Broker):
             filled_qty=filled_qty,
             avg_fill_price=avg_fill_price,
             source=self.name,
+            type=req.type,
         )
         self.orders[order.id] = order
         return order

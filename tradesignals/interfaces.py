@@ -78,7 +78,8 @@ class Broker(ABC):
     async def cancel_order(self, order_id: str) -> None: ...
 
     @abstractmethod
-    async def cancel_all(self) -> None: ...
+    async def cancel_all(self) -> None:
+        """Try to cancel every open order; raise afterwards, naming those that could not be cancelled."""
 
     @abstractmethod
     async def get_order(self, order_id: str) -> Order: ...

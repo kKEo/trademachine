@@ -114,6 +114,7 @@ class Order:
     ts: datetime = field(default_factory=utcnow)
     source: str = ""
     raw: Any = None
+    type: OrderType = OrderType.MARKET  # a limit order may rest for days: never count on it filling
 
 
 @dataclass(slots=True)

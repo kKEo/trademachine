@@ -24,6 +24,7 @@ import logging
 import os
 import time
 from collections.abc import AsyncIterator, Iterable
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any
 
@@ -220,6 +221,7 @@ class XtbBroker(Broker):
         self.map = mapper or SymbolMapper(os.environ.get("XTB_SYMBOL_SUFFIX", ".US"))
         self.poll_sec = poll_sec
         self._pending: dict[str, Order] = {}
+        self._limits: dict[str, Order] = {}  # limit orders placed and not yet known to be filled or gone
 
     async def connect(self) -> None:
         await self.s.connect()
@@ -239,6 +241,11 @@ class XtbBroker(Broker):
 
         # Reduce/close an existing opposite-side position first (required for real stocks).
         if existing and ((req.side == Side.SELL) == (existing[0]["cmd"] == _CMD_BUY)):
+            if req.type == OrderType.LIMIT:
+                raise ValueError(
+                    f"XTB closes a position at the market price only, so a limit order cannot close {req.symbol}; "
+                    "send a market order, or set a take-profit in the XTB app"
+                )
             pos = existing[0]
             vol = min(req.qty, float(pos["volume"]))
             info = {
@@ -291,10 +298,13 @@ class XtbBroker(Broker):
                 "volume": info["volume"],
                 "price": info["price"],
             },
+            type=req.type,
         )
         order = await self._refresh(order)
         if not order.status.is_terminal:
             self._pending[order.id] = order
+            if order.type == OrderType.LIMIT:
+                self._limits[order.id] = order
         return order
 
     async def _refresh(self, order: Order) -> Order:
@@ -347,14 +357,47 @@ class XtbBroker(Broker):
 
     async def cancel_all(self) -> None:
         """Delete every pending order on the account. Open positions are not touched."""
+        failed: list[str] = []
         for t in await self.s.command("getTrades", openedOnly=False):
             if t.get("cmd") in _PENDING_CMDS and not t.get("closed"):
                 try:
                     await self._delete_pending(t)
                 except Exception as e:  # noqa: BLE001
                     log.warning("cancel %s failed: %s", t.get("order"), e)
+                    failed.append(str(t.get("order")))
+        if failed:
+            raise RuntimeError(f"xtb could not cancel order(s) {', '.join(failed)}")
+
+    async def _refresh_limit(self, order: Order) -> Order:
+        """Where a limit order stands, from getTrades: its transaction status stays ACCEPTED for ever.
+
+        An order that is neither pending nor recognisable as an open trade is reported CANCELLED. If
+        it filled under another number, the position list shows it: size from positions, not from this.
+        """
+        for t in await self.s.command("getTrades", openedOnly=False):
+            if t.get("closed") or order.id not in {str(t.get(k)) for k in ("order", "order2", "position")}:
+                continue
+            if t.get("cmd") in _PENDING_CMDS:
+                return replace(order, status=OrderStatus.ACCEPTED)
+            fresh = replace(
+                order,
+                status=OrderStatus.FILLED,
+                filled_qty=float(t["volume"]),
+                avg_fill_price=float(t["open_price"]),
+            )
+            break
+        else:
+            fresh = replace(order, status=OrderStatus.CANCELLED)
+        self._limits.pop(order.id, None)
+        self._pending.pop(order.id, None)
+        return fresh
 
     async def get_order(self, order_id: str) -> Order:
+        limit = self._limits.get(order_id)
+        if limit is not None:
+            if limit.status != OrderStatus.ACCEPTED:  # not confirmed yet: it may not be listed either
+                limit = await self._refresh(limit)
+            return await self._refresh_limit(limit) if limit.status == OrderStatus.ACCEPTED else limit
         o = self._pending.get(order_id) or Order(order_id, "", "", Side.BUY, 0, OrderStatus.UNKNOWN, source=self.name)
         return await self._refresh(o)
 
