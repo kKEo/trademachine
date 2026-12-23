@@ -81,10 +81,10 @@ async def _check_login(call: Callable[..., Any], *args: Any) -> None:
     try:
         await asyncio.to_thread(call, *args)
     except Exception as e:  # noqa: BLE001 - alpaca-py is optional, so its APIError is not importable here
-        if getattr(e, "status_code", None) in (401, 403):
+        if (status := getattr(e, "status_code", None)) in (401, 403):
             raise ConfigError(
                 "Alpaca refused the login; check ALPACA_API_KEY and ALPACA_SECRET_KEY in .env (paper keys need "
-                f"ALPACA_PAPER=true), and use ALPACA_FEED=iex unless your plan includes sip (Alpaca said: {e})"
+                f"ALPACA_PAPER=true), and use ALPACA_FEED=iex unless your plan includes sip (HTTP {status})"
             ) from e
         log.warning("could not check the alpaca login, continuing: %s", e)
 

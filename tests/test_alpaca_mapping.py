@@ -216,7 +216,7 @@ async def test_refused_login_stops_the_start_and_names_the_settings(status):
     def refuse():
         raise Refused(status)
 
-    with pytest.raises(ConfigError, match="ALPACA_API_KEY"):
+    with pytest.raises(ConfigError, match=f"ALPACA_API_KEY.*HTTP {status}"):  # the body can be an HTML page
         await _check_login(refuse)
 
 
