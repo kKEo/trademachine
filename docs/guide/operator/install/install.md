@@ -5,7 +5,7 @@ This chapter installs tradesignals for development or for running it on a paper 
 ## Requirements
 
 - Python 3.11 or newer (`requires-python = ">=3.11"` in `pyproject.toml`); the suite runs on 3.11 and 3.12 in CI.
-- macOS or Linux. The CLI installs `SIGINT`/`SIGTERM` handlers with `loop.add_signal_handler()` (`tradesignals/cli.py:189`), which is not available on Windows.
+- macOS or Linux. The CLI installs `SIGINT`/`SIGTERM` handlers with `loop.add_signal_handler()` (`tradesignals/cli.py:217`), which is not available on Windows.
 - Network access to Alpaca or XTB for live runs. Tests need no network.
 
 ## Steps
@@ -33,7 +33,7 @@ Core dependencies are `websockets>=12` (XTB) and `python-dotenv>=1.0`. Nothing i
 
 ## Why the editable install matters
 
-`main()` calls `load_dotenv()` with no arguments (`tradesignals/cli.py:224`). python-dotenv then searches for `.env` starting from the directory of the file that called it and walking up (verified against python-dotenv source), **not** from the current working directory. With the editable install above the calling file lives in the repository, so the repository's `.env` is found from any working directory. With a regular (non-editable) install the search starts inside `site-packages` and a `.env` in your project directory is **not** found; export the variables in the shell or in the service unit instead.
+`main()` calls `load_dotenv()` with no arguments (`tradesignals/cli.py:259`). python-dotenv then searches for `.env` starting from the directory of the file that called it and walking up (verified against python-dotenv source), **not** from the current working directory. With the editable install above the calling file lives in the repository, so the repository's `.env` is found from any working directory. With a regular (non-editable) install the search starts inside `site-packages` and a `.env` in your project directory is **not** found; export the variables in the shell or in the service unit instead.
 
 Values already present in the environment win over `.env` (`override=False`). Inline comments such as `ALPACA_FEED=iex  # iex | sip` in `.env.example` are stripped by python-dotenv but not by other loaders (`docker --env-file`, systemd `EnvironmentFile`); remove them if you reuse the file elsewhere.
 

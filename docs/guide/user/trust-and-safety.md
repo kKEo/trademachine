@@ -17,7 +17,7 @@ This page says what you can rely on and what you cannot. Read it before you conn
 ## What does not protect you
 
 - **A halt does not sell.** Once the loss limit has fired, the program stops opening and enlarging positions. Orders that only sell what you hold still go through, so a strategy can exit, but nothing is closed for you. Close positions from the admin console or in the broker's app.
-- **"Loss since start" is not "loss today".** The loss limit counts from the moment the program first checked your account in this run. Restarting resets it.
+- **"Loss since start" is not "loss today".** The loss limit counts from your account's value when this run started, or when you last resumed trading. Restarting resets it.
 - **An exit cancels your waiting orders.** When a strategy leaves a position, limit orders for that stock placed through this program are cancelled first, including your own take-profit.
 - **Stopping does not flatten.** `Ctrl-C` cancels nothing and sells nothing. Whatever position the last signal created stays open at the broker.
 - **No reconnect.** If the price feed drops, the program stops with an error message and leaves your positions as they are. It does not retry.

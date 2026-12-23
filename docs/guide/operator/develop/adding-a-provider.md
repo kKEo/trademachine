@@ -20,7 +20,7 @@ A provider is one or two classes behind the interfaces in `tradesignals/interfac
 | Member | Do this |
 |---|---|
 | `name` | as above |
-| `paper` | set from your configuration; **leave it `False` unless you know the account is paper/demo**, because the CLI's live guard reads it (`tradesignals/cli.py:108`) |
+| `paper` | set from your configuration; **leave it `False` unless you know the account is paper/demo**, because the CLI's live guard reads it (`tradesignals/cli.py:127`) |
 | `submit_order(req)` | translate `OrderRequest` (market or limit, DAY or GTC, `client_order_id`) and return an `Order` with the best status you can know at return time |
 | `cancel_order(id)` / `cancel_all()` | cancel pending orders; document the scope (own orders vs account-wide). `cancel_all()` tries every order, then raises if any could not be cancelled. Set `Order.type`, and make `get_order()` report a cancelled order as `CANCELLED`: exits wait for it. Implement `find_order(client_order_id)` if the broker can search by your id: return `None` when the order is not there, raise when you cannot tell |
 | `get_order(id)` | fresh status |
@@ -33,7 +33,7 @@ A provider is one or two classes behind the interfaces in `tradesignals/interfac
 1. Emit only canonical models from `models.py`; put the provider's raw object in `Order.raw` if you need it for debugging.
 2. Convert timestamps to **aware UTC** at the boundary. Naive datetimes break `bucket_start()` (treated as local time) and `RiskManager.check()` (`TypeError`).
 3. Translate symbols through `SymbolMapper` only (`tradesignals/interfaces.py:15`); the engine and strategies see canonical symbols. Read the suffix from an environment variable, as `XtbData` does.
-4. Read configuration from environment variables in the constructor and fail fast with a clear `RuntimeError`/`ValueError`; the registries call factories with no arguments. Use `env_bool()` from `tradesignals/config.py` for any boolean.
+4. Read configuration from environment variables in the constructor and fail fast with a `ConfigError` that says what to do; the registries call factories with no arguments. Use `env_bool()` from `tradesignals/config.py` for any boolean, `env_number()` for any number.
 5. Import optional third-party SDKs inside the constructor or the methods that use them, so that the package imports without the extra (see `providers/alpaca.py`).
 6. Log with `logging.getLogger("tradesignals.<name>")`; never log credentials, and never rely on the root logger being at INFO.
 7. Do not set `last` on `Tick` unless it is a real trade price; `Tick.price` falls back to the mid.

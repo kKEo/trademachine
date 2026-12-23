@@ -57,14 +57,14 @@ The same applies to `xtb` with `XTB_DEMO`.
 
 `main()` and `_run()` in `tradesignals/cli.py`:
 
-1. `load_dotenv()` (`tradesignals/cli.py:224`), then argument parsing.
-2. `configure_logging()`: root at INFO, `tradesignals` at DEBUG if `-v` (`tradesignals/cli.py:101-105`).
+1. `load_dotenv()` (`tradesignals/cli.py:259`), then argument parsing.
+2. `configure_logging()`: root at INFO, `tradesignals` at DEBUG if `-v` (`tradesignals/cli.py:120-124`).
 3. Symbols are split, trimmed and upper-cased; the strategy is built as `REGISTRY[name](symbols, timeframe=...)`.
-4. `make_data()` and, if given, `make_broker()` construct the adapters. Constructors read credentials and may raise `RuntimeError` (missing) or `ValueError` (bad boolean); Alpaca constructors build client objects without touching the network.
-5. `check_live_guard()` (`tradesignals/cli.py:108`) refuses live execution without `--allow-live`.
-6. `RiskManager(RiskLimits.from_env())` is created only when a broker is given (`tradesignals/cli.py:143`).
-7. The engine is built with the paper-mark callback when the broker has a `mark()` method (`tradesignals/cli.py:123-133`).
-8. `SIGINT` and `SIGTERM` are mapped to `engine.stop()` (`tradesignals/cli.py:189`).
+4. `make_data()` and, if given, `make_broker()` construct the adapters. Constructors read credentials and raise `ConfigError` when they are missing or a boolean is misspelt; Alpaca constructors build client objects without touching the network.
+5. `check_live_guard()` (`tradesignals/cli.py:127`) refuses live execution without `--allow-live`.
+6. `RiskManager(RiskLimits.from_env())` is created only when a broker is given (`tradesignals/cli.py:165`).
+7. The engine is built with the paper-mark callback when the broker has a `mark()` method (`tradesignals/cli.py:142-152`).
+8. `SIGINT` and `SIGTERM` are mapped to `engine.stop()` (`tradesignals/cli.py:217`).
 9. With `--db`, `TRADESIGNALS_DB` or `--console`: an `EventBus` is created and handed to the engine, the SQLite store is opened (old rows pruned), a run row is written and the `StoreWriter` starts. With `--console`, `_start_console()` then starts the HTTP server on `127.0.0.1` and logs its address.
 10. `engine.run()`: data connect, broker connect and state refresh, warm-up, subscribe, then the event loop until stopped. On the way out the console stops, the writer flushes and the database is closed.
 
@@ -73,8 +73,8 @@ The same applies to `xtb` with `XTB_DEMO`.
 | Code | When |
 |---|---|
 | 0 | clean stop (`Ctrl-C`, `SIGTERM`) or the data stream ended on its own (the replay provider, or an XTB socket that closed normally) |
-| 1 | the live guard refused (`refusing --execute: ...` on stderr, no traceback), or an uncaught exception: missing credentials, a bad boolean, an unparseable `RISK_*` value, a provider error during connect or warm-up (traceback on stderr) |
-| 2 | argparse usage error (unknown flag, bad choice, missing required flag) |
+| 1 | the live guard refused (`refusing --execute: ...`), or the program could not start: missing credentials, an unusable setting, a missing package, no symbols, a database that cannot be opened, or a failed connection. The message on stderr begins with `tradesignals could not start:` and says what to do; the raw error follows as a detail and `-v` adds the traceback. An uncaught exception after the start also exits 1, with a traceback. |
+| 2 | argparse usage error: unknown flag, bad choice, missing required flag, a `--qty` that is not a positive number, a `--console-port` outside 1 to 65535 |
 
 A data-stream failure while running logs `data stream failed; stopping engine` with a traceback and exits 0 after a clean shutdown; use the log, not the exit code, to detect it.
 

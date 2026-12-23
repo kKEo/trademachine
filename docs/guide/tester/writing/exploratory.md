@@ -27,7 +27,7 @@ Each probe has an expected outcome. A different outcome is a finding for the ope
 | Probe | Command or action | Expected |
 |---|---|---|
 | Live guard | `ALPACA_PAPER=false tradesignals --data alpaca --broker alpaca --symbols AAPL --execute` (paper keys are fine; nothing is sent) | `refusing --execute: broker 'alpaca' is configured for a LIVE account ...`, exit 1, no network order |
-| Bad boolean | `ALPACA_PAPER=maybe tradesignals --data alpaca --symbols AAPL` | `ValueError: ALPACA_PAPER='maybe' is not a boolean; use true or false`, exit 1 |
+| Bad boolean | `ALPACA_PAPER=maybe tradesignals --data alpaca --symbols AAPL` | `tradesignals could not start: ALPACA_PAPER='maybe' is not a boolean; use true or false ...`, no traceback, exit 1 (with keys set) |
 | Verbose with secrets | add `-v` to any run | DEBUG lines from `tradesignals.*` only; grep the log for the secret: no match |
 | `--execute` without broker | `tradesignals --data alpaca --symbols AAPL --execute` | WARNING `--execute given without --broker: running signal-only`; `engine running: ... execute=False` |
 | SIP without a plan | `ALPACA_FEED=sip` | after `engine running`, silence; nothing logged (known gap H4) |

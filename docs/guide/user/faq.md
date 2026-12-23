@@ -4,9 +4,9 @@ This page is where to look when something is not working. Each entry starts with
 
 ## It will not start
 
-**`RuntimeError: ALPACA_API_KEY / ALPACA_SECRET_KEY not set`.** The keys were not found. Check that `.env` is in the project folder (next to `pyproject.toml`), that the two lines have no spaces around `=`, and that you installed with `pip install -e ".[alpaca,dev]"` as in the [Quick start](quick-start.md). If you installed differently, the program looks for `.env` relative to where it is installed, not where you run it; in that case export the two variables in your shell instead.
+**`tradesignals could not start: ALPACA_API_KEY / ALPACA_SECRET_KEY not set`.** The keys were not found. Check that `.env` is in the project folder (next to `pyproject.toml`), that the two lines have no spaces around `=`, and that you installed with `pip install -e ".[alpaca,dev]"` as in the [Quick start](quick-start.md). If you installed differently, the program looks for `.env` relative to where it is installed, not where you run it; in that case export the two variables in your shell instead.
 
-**`ValueError: ALPACA_PAPER='ture' is not a boolean`.** A yes/no setting has a value the program does not understand. Use `true` or `false`.
+**`tradesignals could not start: ALPACA_PAPER='ture' is not a boolean`.** A yes/no setting has a value the program does not understand. Use `true` or `false`.
 
 **`ModuleNotFoundError: No module named 'alpaca'`.** The Alpaca library is not installed. Run `pip install -e ".[alpaca,dev]"` again inside the virtual environment.
 

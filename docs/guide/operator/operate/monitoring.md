@@ -4,7 +4,7 @@ Without the admin console the log is the only window into the engine. This chapt
 
 ## Logging setup
 
-`configure_logging()` (`tradesignals/cli.py:101-105`) calls `logging.basicConfig(level=INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")`, which writes to **stderr** with **local-time** timestamps, and sets the `tradesignals` logger to DEBUG when `-v` is given. Third-party loggers (`websockets`, `alpaca`) inherit the root's INFO. That split is deliberate: at DEBUG the websockets library logs every frame it sends, which for XTB includes the login message with the password (verified against websockets source). `-v` is therefore safe to use with real credentials.
+`configure_logging()` (`tradesignals/cli.py:120-124`) calls `logging.basicConfig(level=INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")`, which writes to **stderr** with **local-time** timestamps, and sets the `tradesignals` logger to DEBUG when `-v` is given. Third-party loggers (`websockets`, `alpaca`) inherit the root's INFO. That split is deliberate: at DEBUG the websockets library logs every frame it sends, which for XTB includes the login message with the password (verified against websockets source). `-v` is therefore safe to use with real credentials.
 
 Loggers in use: `tradesignals.cli`, `tradesignals.engine`, `tradesignals.alpaca`, `tradesignals.xtb`. There is no file handler and no rotation; redirect stderr (`2> session.log`) or let the service manager capture it.
 
@@ -18,20 +18,20 @@ Loggers in use: `tradesignals.cli`, `tradesignals.engine`, `tradesignals.alpaca`
 | engine | INFO | `warmup <strategy>/<symbol>: N bars` | warm-up delivered at least `warmup_bars` bars |
 | engine | WARNING | `warmup <strategy>/<symbol>: only N of M bars available; strategy starts cold` | not enough history; strategy silent until it has seen M live bars |
 | engine | WARNING | `warmup <strategy>/<symbol> failed: <error>` | `get_bars()` raised; cold start |
-| engine | INFO | `engine running: symbols=[...] strategies=[...] execute=<bool> qty=<float>` | subscribed; event loop running (`tradesignals/engine.py:176`) |
+| engine | INFO | `engine running: symbols=[...] strategies=[...] execute=<bool> qty=<float>` | subscribed; event loop running (`tradesignals/engine.py:177`) |
 | engine | DEBUG | `<symbol>: provider pushes bars; ticks no longer build bars for it` | safety-net switch for an undeclared bar-pushing provider |
-| engine | INFO | `SIGNAL <strategy> <symbol> <kind> strength=<f> <reason>` | a signal (`tradesignals/engine.py:586`) |
-| engine | INFO | `no-op: <symbol> already at <qty>` | target equals held position (`tradesignals/engine.py:632`) |
-| engine | WARNING | `RISK REJECT <side> <qty> <symbol>: <reason>` | a risk rule fired (`tradesignals/engine.py:889`) |
-| engine | ERROR | `submit failed for <OrderRequest>` + traceback | broker raised on submit; signal dropped (`tradesignals/engine.py:897`) |
-| engine | INFO | `ORDER <source> <side> <qty> <symbol> -> <status> (<id>)` | order accepted by the adapter (`tradesignals/engine.py:915`) |
+| engine | INFO | `SIGNAL <strategy> <symbol> <kind> strength=<f> <reason>` | a signal (`tradesignals/engine.py:594`) |
+| engine | INFO | `no-op: <symbol> already at <qty>` | target equals held position (`tradesignals/engine.py:640`) |
+| engine | WARNING | `RISK REJECT <side> <qty> <symbol>: <reason>` | a risk rule fired (`tradesignals/engine.py:897`) |
+| engine | ERROR | `submit failed for <OrderRequest>` + traceback | broker raised on submit; signal dropped (`tradesignals/engine.py:905`) |
+| engine | INFO | `ORDER <source> <side> <qty> <symbol> -> <status> (<id>)` | order accepted by the adapter (`tradesignals/engine.py:923`) |
 | engine | INFO | `ORDER UPDATE <symbol> <side> <status> filled=<qty> @ <price>` | push or polled update |
-| engine | WARNING | `broker state refresh failed: <error>` | positions/account not re-read; stale values in use (`tradesignals/engine.py:934`) |
+| engine | WARNING | `broker state refresh failed: <error>` | positions/account not re-read; stale values in use (`tradesignals/engine.py:942`) |
 | engine | ERROR | `error handling <event>` + traceback | one event raised inside a strategy, callback or aggregator; skipped |
-| engine | ERROR | `data stream failed; stopping engine` + traceback | provider stream raised; shutdown follows (`tradesignals/engine.py:527`) |
-| engine | ERROR | `order update stream failed; continuing without push updates` + traceback | broker update stream raised; trading continues (`tradesignals/engine.py:958`) |
+| engine | ERROR | `data stream failed; stopping engine` + traceback | provider stream raised; shutdown follows (`tradesignals/engine.py:535`) |
+| engine | ERROR | `order update stream failed; continuing without push updates` + traceback | broker update stream raised; trading continues (`tradesignals/engine.py:966`) |
 | engine | WARNING | `KILL SWITCH: halting risk, cancelling open orders, stopping` | `kill_switch()` was called by an embedding program |
-| engine | INFO | `engine stopped` | shutdown complete (`tradesignals/engine.py:208`) |
+| engine | INFO | `engine stopped` | shutdown complete (`tradesignals/engine.py:209`) |
 | alpaca | INFO | `alpaca data: feed=<iex\|sip> symbols=[...]` | stream subscribed |
 | alpaca | INFO | `alpaca broker connected (paper=<bool>)` | trade-update stream started |
 | xtb | INFO | `XTB logged in (<url>, demo=<bool>)` | login done, stream socket open |
