@@ -30,10 +30,10 @@ Build or check the docs with `make docs` / `make docs-check` (see `docs/README.m
 | `tradesignals/providers/fake.py` | `ReplayProvider`, `PaperBroker` — no network, used by tests |
 | `tradesignals/bars.py` | `BarAggregator`: ticks and finer bars become bars of the strategy's timeframe |
 | `tradesignals/indicators.py` | Incremental `SMA`, `EMA`, `RSI` |
-| `tradesignals/config.py` | `env_bool`: strict parsing of `ALPACA_PAPER` / `XTB_DEMO` |
+| `tradesignals/config.py` | Strict parsing of settings: paper/demo flags, limits, ports |
 | `tradesignals/strategies/` | `Strategy` base + `SmaCross`, `RsiReversion` |
 | `tradesignals/engine.py` | `SignalEngine`: wiring, warm-up, execution, kill switch |
-| `tradesignals/risk.py` | Pre-trade guards (notional, position, open positions, daily loss, stale quote) |
+| `tradesignals/risk.py` | Pre-trade guards (notional, position, open positions, loss since the start, stale quote); exits always pass |
 | `tradesignals/cli.py` | Command line runner |
 | `tradesignals/events.py` | `EventBus` and the events the engine publishes (signals, outcomes, orders, bars, quotes, snapshots) |
 | `tradesignals/store.py` | SQLite persistence (`--db`): `Store` and the off-loop `StoreWriter` |
@@ -116,6 +116,6 @@ the expected semantics.
 
 - Backtester reusing `ReplayProvider` with historical bars + `PaperBroker`
 - A signal sink to Telegram/ntfy (one more event-bus subscriber)
-- Reconnect/backoff in both live adapters
+- Reconnect/backoff for XTB; an alarm when Alpaca stays disconnected
 - XTB `getTrades` stream instead of polling; Alpaca extended-hours flag
 - Position sizing by volatility / account equity instead of fixed qty

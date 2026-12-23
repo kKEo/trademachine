@@ -1,5 +1,5 @@
 ---
-# site.yml: prepare the VM and run tradesignals in Docker.
+# site.yml: prepare the VM and run tradesignals in Podman.
 #
 # Usage (from the repo root): make deploy
 #   or: cd ansible && ansible-playbook -i "tradesignals.wsze.online," site.yml
@@ -21,7 +21,7 @@
       become: false
       tags: [always]
 
-    # KEY=value lines; inline " # comments" and surrounding quotes removed, as Compose does.
+    # KEY=value lines; inline " # comments" and surrounding quotes removed.
     - name: Read the VM env file
       ansible.builtin.set_fact:
         ts_env: >-

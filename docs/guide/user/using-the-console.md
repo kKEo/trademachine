@@ -33,7 +33,7 @@ The stripe down the left edge tells you what the program is allowed to do: blue 
 
 **Overview** is the first thing you see: what the account is worth, how today is going, how far you are below the best value of this session, your open positions, and the latest signals and orders. The line at the very top shows the latest price of each stock you follow.
 
-**Portfolio** lists your positions with their profit or loss and how much of the portfolio each one is. Below it, "Trade history" pairs every buy with the sell that closed it and adds up what you actually made or lost. When actions are unlocked you can close a position here, cancel an order that has not filled yet, or place an order yourself.
+**Portfolio** lists your positions with their profit or loss and how much of the portfolio each one is. Below it, "Trade history" pairs every buy with the sell that closed it and adds up what you actually made or lost. It counts one account at a time and says which: pretend money is never added to a broker account. A pretend trade marked "session ended" was still open when the program stopped, so it has no result. When actions are unlocked you can close a position here, cancel an order that has not filled yet, or place an order yourself.
 
 **Markets** is for watching trends. Each stock gets a small price line, a plain word for its trend (rising when the short average is above the long one, falling when it is below) and a momentum reading. Click a stock for a full chart:
 
@@ -62,7 +62,7 @@ They are on the Risk page and do different things. Know the difference before yo
 | Control | What it does | What it does not do |
 |---|---|---|
 | Halt trading | Stops the program from opening or enlarging positions, at once. Strategies can still sell what you hold. | It sells nothing. |
-| Close every position | Sells everything now, at the market price. You must type `FLATTEN`. | It does not stop the strategies; they may buy again unless you halt first. |
+| Close every position | Cancels waiting orders for the stocks you hold, then sells everything at the market price. You must type `FLATTEN`. | It does not stop the strategies; they may buy again unless you halt first. |
 | Kill switch | Halts, cancels orders that have not filled, and stops the program. You must type `STOP`. | It does not close positions, and the console goes offline with the program. |
 
 To get out and stay out: halt first, then close every position.
@@ -84,6 +84,6 @@ It shows the account, prices, positions and the latest signals and orders. Press
 
 - The console trades paper and demo accounts only. On a live account it lets you halt and use the kill switch, nothing else.
 - Every order placed from the console goes through the same safety limits as the strategies' orders.
-- Times are shown in UTC, like the rest of the program.
+- Times in the console are UTC; the lines printed in the terminal use your computer's local time.
 - The "change" next to each price is measured from when the program started, not from yesterday's close.
 - If the page says "Engine stopped" or "Reconnecting", the program is no longer running or is restarting; the record stays in the database.

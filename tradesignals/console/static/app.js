@@ -122,9 +122,10 @@
       let body = {};
       try { body = await r.json(); } catch (err) { /* no body */ }
       if (r.ok) {
-        say(body.message || "Done.", body.allowed === false ? "bad" : "ok");
+        say(body.message || "Done.", body.allowed === false ? "bad" : body.warning ? "warn" : "ok");
         if (keep) return;
-        if (form.dataset.then === "reload") { window.location.reload(); return; }
+        // a reload would wipe a warning off the screen
+        if (form.dataset.then === "reload" && !body.warning) { window.location.reload(); return; }
         form.reset();
         const details = form.closest("details");
         if (details) details.open = false;

@@ -1,7 +1,7 @@
 ---
 # roles/tradesignals/tasks/main.yml
 # Ships the committed source (git HEAD) to the VM, builds the image there and
-# runs it with Docker Compose under a systemd unit. Never passes --execute.
+# runs it with Podman as a systemd service (Quadlet). Never passes --execute.
 
 # ── local: what to deploy (pipe lookups run on the controller) ────────────────
 - name: Read the commit to deploy
@@ -80,10 +80,9 @@
         mode: "0644"
 
 # ── remote: configuration ─────────────────────────────────────────────────────
-# Not named .env, so Compose does not also read it for ${...} interpolation.
 - name: Install the environment file (secrets)
-  ansible.builtin.copy:
-    src: "{{ ts_env_file }}"
+  ansible.builtin.template:
+    src: tradesignals.env.j2
     dest: "{{ ts_dir }}/tradesignals.env"
     owner: root
     group: root
@@ -91,18 +90,9 @@
   no_log: true
   notify: Restart tradesignals
 
-- name: Write the compose file
-  ansible.builtin.template:
-    src: docker-compose.yml.j2
-    dest: "{{ ts_dir }}/docker-compose.yml"
-    owner: root
-    group: root
-    mode: "0644"
-  notify: Restart tradesignals
-
 # ── remote: image ─────────────────────────────────────────────────────────────
 - name: Check whether the image for this commit exists
-  ansible.builtin.command: docker image inspect --format {{ '{{.Id}}' | quote }} tradesignals:{{ ts_revision }}
+  ansible.builtin.command: podman image exists localhost/tradesignals:{{ ts_revision }}
   register: ts_image_check
   changed_when: false
   failed_when: false
@@ -110,17 +100,24 @@
 
 - name: Build the image
   ansible.builtin.command:
-    cmd: docker compose build --pull
-    chdir: "{{ ts_dir }}"
+    cmd: podman build --pull --network host --tag localhost/tradesignals:{{ ts_revision }} {{ ts_dir }}/src
   when: ts_image_check.rc != 0
   changed_when: true
   notify: Restart tradesignals
 
 # ── remote: service ───────────────────────────────────────────────────────────
-- name: Write the systemd unit
+- name: Create the Quadlet directory
+  ansible.builtin.file:
+    path: /etc/containers/systemd
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the container unit
   ansible.builtin.template:
-    src: tradesignals.service.j2
-    dest: /etc/systemd/system/tradesignals.service
+    src: tradesignals.container.j2
+    dest: /etc/containers/systemd/tradesignals.container
     owner: root
     group: root
     mode: "0644"
@@ -131,23 +128,29 @@
 - name: Apply pending reloads and restarts
   ansible.builtin.meta: flush_handlers
 
-- name: Enable and start tradesignals
+# Starting at boot comes from [Install] in the container unit; generated units cannot be enabled.
+- name: Start tradesignals
   ansible.builtin.systemd:
     name: tradesignals
-    enabled: true
     state: started
   # in a dry run on a fresh VM the unit file does not exist yet
   ignore_errors: "{{ ansible_check_mode }}"
 
 # ── remote: cleanup (after the restart, so old images are no longer in use) ───
 - name: List tradesignals images
-  ansible.builtin.command: docker image ls tradesignals --format {{ '{{.Tag}}' | quote }}
+  ansible.builtin.command: podman image ls localhost/tradesignals --format {{ '{{.Tag}}' | quote }}
   register: ts_images
   changed_when: false
   when: not ansible_check_mode
 
 - name: Remove images of older commits
-  ansible.builtin.command: docker image rm tradesignals:{{ item }}
+  ansible.builtin.command: podman image rm localhost/tradesignals:{{ item }}
   loop: "{{ ts_images.stdout_lines | default([]) | reject('equalto', ts_revision) | list }}"
   changed_when: true
   when: not ansible_check_mode
+
+- name: Remove unnamed build layers
+  ansible.builtin.command: podman image prune --force
+  register: ts_prune
+  changed_when: ts_prune.stdout | length > 0
+  when: ts_image_check.rc != 0 and not ansible_check_mode

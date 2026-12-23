@@ -20,7 +20,7 @@ This page tells you which kind of test to write for which kind of change, the co
 ## Conventions
 
 - **No network, ever.** Tests use `tradesignals/providers/fake.py`, stub objects, or `FakeSession`. A test that needs a live account is a manual probe ([Exploratory testing by hand](exploratory.md)), not a test.
-- **No sleeps, no wall-clock assertions.** Use the fixed `T0` from `tests/helpers.py` and pass `now=` to the risk manager. If you must touch wall-clock code (warm-up), anchor your data to `now_floor()` as `tests/test_engine.py::test_warmup_uses_history` does, so the test never expires.
+- **No long sleeps, no wall-clock assertions.** Wait for a condition, or a few milliseconds when a background task must run; patch long intervals such as `EXIT_RETRY_FIRST_SEC` instead of waiting for them. Use the fixed `T0` from `tests/helpers.py` and pass `now=` to the risk manager. If you must touch wall-clock code (warm-up), anchor your data to `now_floor()` as `tests/test_engine.py::test_warmup_uses_history` does, so the test never expires.
 - **Async tests are bare `async def`** (`asyncio_mode = "auto"`). Wrap engine runs that could hang in `asyncio.wait_for(..., timeout=5)`.
 - **Timestamps are aware UTC.** Build them with the helpers or `datetime(..., tzinfo=timezone.utc)`.
 - **One behaviour per test, named as a sentence**: `test_late_tick_is_dropped_instead_of_resurrecting_old_bucket`. The name is the documentation; it is also what the tester guide's coverage map cites.

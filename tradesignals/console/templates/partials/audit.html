@@ -7,7 +7,7 @@
       <td class="fig" title="{{ a.ts | stamp }}">{{ a.ts | clock }}</td>
       <th scope="row">{{ a.action | replace("_", " ") }}</th>
       <td>{{ a.detail }}</td>
-      <td class="wrap {{ 'warn-text' if a.result.startswith('refused') or a.result.startswith('failed') else 'sub' }}">{{ a.result }}</td>
+      <td class="wrap {{ 'warn-text' if a.result.startswith('refused') or a.result.startswith('failed') or a.result.startswith('incomplete') else 'sub' }}">{{ a.result }}</td>
     </tr>
     {% endfor %}
   </tbody>

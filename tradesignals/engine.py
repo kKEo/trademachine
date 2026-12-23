@@ -22,7 +22,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Awaitable
 from uuid import uuid4
@@ -46,6 +46,8 @@ from .models import (
     Bar,
     Order,
     OrderRequest,
+    OrderStatus,
+    OrderType,
     Position,
     Side,
     Signal,
@@ -68,10 +70,40 @@ MAX_HISTORY = 1000
 OPEN_ORDER_RECHECK_SEC = 30.0
 #: ...and forgotten after this many seconds if the broker cannot tell us about it.
 OPEN_ORDER_FORGET_SEC = 600.0
+#: How long an exit waits for the broker to confirm that a resting order is cancelled, and how often it asks.
+CANCEL_CONFIRM_SEC = 3.0
+CANCEL_POLL_SEC = 0.25
+#: A strategy's exit that failed is tried again after this long, doubling up to the maximum.
+EXIT_RETRY_FIRST_SEC = 5.0
+EXIT_RETRY_MAX_SEC = 300.0
+EXIT_RETRY_CHECK_SEC = 1.0
+#: How long the kill switch waits for an order that is being submitted, before it cancels again.
+KILL_WAIT_SEC = 5.0
+
+NO_POSITIONS = (
+    "the broker did not return reliable positions, so nothing was sent; "
+    "check the connection and try again, or use the broker's app"
+)
 
 
 class ActionRefused(Exception):
     """An operator action (halt, flatten, manual order, ...) cannot be carried out in this state."""
+
+
+class KillSwitchIncomplete(RuntimeError):
+    """The kill switch halted and stopped the engine, but some orders may still be open."""
+
+
+@dataclass(slots=True)
+class _ExitRetry:
+    """A strategy's exit that did not reach the broker, or that the broker refused."""
+
+    sig: Signal
+    signal_id: str | None
+    attempts: int
+    due: float  # time.monotonic()
+    client_order_id: str | None  # reused, so that a broker which did get the first try refuses a second
+    strategy: Strategy | None  # the very instance that signalled: names are not unique
 
 
 class SignalEngine:
@@ -123,6 +155,12 @@ class SignalEngine:
         self._quote_sent: dict[str, float] = {}
         self._open_orders: dict[str, Order] = {}  # orders in flight: submitted, not yet terminal
         self._order_lock = asyncio.Lock()  # one sizing-and-submit at a time (signals, flatten, manual)
+        self._early: dict[str, Order] = {}  # latest update of orders we do not track (yet), see _submit
+        self._exit_retries: dict[str, _ExitRetry] = {}  # symbol -> exit to try again
+        self._exit_orders: dict[str, _ExitRetry] = {}  # strategy exits in flight, by order id
+        self._unanswered: dict[str, tuple[OrderRequest, float]] = {}  # failed submits that may have got through
+        self._killed = False
+        self.feed_error: Exception | None = None  # why the data stream failed, if it did
 
     # ------------------------------------------------------------------ lifecycle
     async def run(self) -> None:
@@ -132,6 +170,7 @@ class SignalEngine:
             if self.broker:
                 await self.broker.connect()
                 await self._refresh_broker_state()
+                self._begin_loss_baseline()
             if self.warmup:
                 await self._warmup()
             await self.data.subscribe(self.symbols)
@@ -148,6 +187,8 @@ class SignalEngine:
             tasks.append(asyncio.create_task(self._consume_data()))
             if self.broker:
                 tasks.append(asyncio.create_task(self._consume_order_updates()))
+            if self.execute:
+                tasks.append(asyncio.create_task(self._retry_exits()))
             if self.bus:
                 tasks.append(asyncio.create_task(self._heartbeat()))
             await self._stop.wait()
@@ -161,27 +202,62 @@ class SignalEngine:
                 if self.broker:
                     await self._refresh_broker_state()  # final snapshot: the state the run ended in
                 self._publish_state()
-            try:
-                await self.data.close()
-            finally:
-                if self.broker:
-                    await self.broker.close()
+            for provider in (self.data, self.broker):
+                try:
+                    if provider:
+                        await provider.close()
+                except Exception:  # noqa: BLE001 - a failed goodbye must not turn a clean stop into a failure
+                    log.warning("closing the %s connection failed", provider.name, exc_info=True)
             log.info("engine stopped")
 
     def stop(self) -> None:
         self._stop.set()
 
+    @property
+    def killed(self) -> bool:
+        """True once the kill switch was pulled: this engine must not be started again automatically."""
+        return self._killed
+
     async def kill_switch(self) -> None:
-        """Halt risk, cancel open orders, stop the loop. Positions are NOT flattened."""
+        """Halt risk, cancel open orders, stop the loop. Positions are NOT flattened.
+
+        Raises ``KillSwitchIncomplete`` when orders may still be open; the engine stops regardless.
+        """
         log.warning("KILL SWITCH: halting risk, cancelling open orders, stopping")
+        self._killed = True  # from here on _submit() refuses everything, exits included
+        self._exit_retries.clear()
+        submitting = self._order_lock.locked()
         if self.risk:
             self.risk.halt("kill switch")
         self._publish_state()
         try:
             if self.broker:
-                await self.broker.cancel_all()
+                problem = await self._cancel_all()
+                if submitting:  # that order may reach the broker after the first cancel
+                    stuck = ""
+                    try:
+                        async with asyncio.timeout(KILL_WAIT_SEC), self._order_lock:
+                            pass
+                    except TimeoutError:
+                        stuck = "an order was still being submitted"
+                    problem = await self._cancel_all() or stuck
+                if problem:
+                    log.error("KILL SWITCH incomplete: %s", problem)
+                    raise KillSwitchIncomplete(
+                        "Trading is halted and the engine is stopping, but some orders may still be open "
+                        f"({problem}). Check your open orders in the broker's app and cancel them there."
+                    )
         finally:
             self.stop()
+
+    async def _cancel_all(self) -> str:
+        """Cancel every open order. Returns what went wrong, or an empty string."""
+        assert self.broker is not None
+        try:
+            await self.broker.cancel_all()
+        except Exception as e:  # noqa: BLE001
+            return str(e) or type(e).__name__
+        return ""
 
     # ------------------------------------------------------------------ operator controls
     @property
@@ -200,8 +276,14 @@ class SignalEngine:
         if self.risk is None:
             raise ActionRefused("there is no broker, so there is nothing to resume")
         self.risk.resume()
+        self._begin_loss_baseline()
         log.warning("RESUME: trading halt cleared")
         self._publish_state()
+
+    def _begin_loss_baseline(self) -> None:
+        """Count losses from now on, not from the first order: held positions can lose before it."""
+        if self.risk and self._account:
+            self.risk.begin(self._account)
 
     @property
     def open_orders(self) -> list[Order]:
@@ -211,29 +293,42 @@ class SignalEngine:
     async def flatten(self, symbol: str | None = None) -> list[tuple[str, Order | None, str]]:
         """Close one position, or all of them, at market. Works while halted (exits always pass risk).
 
-        Returns one ``(symbol, order, detail)`` per position looked at; ``order`` is None when
-        nothing was sent (already flat, an exit already in flight, or the broker refused).
+        Resting orders on a symbol are cancelled first: a take-profit would hold the shares, and a
+        buy could reopen the position later. Returns one ``(symbol, order, detail)`` per position
+        looked at; ``order`` is None when nothing was sent (already flat, an exit already in flight,
+        a resting order that could not be cancelled, or the broker refused).
         """
         if self.broker is None:
             raise ActionRefused("there is no broker, so there are no positions to close")
         results: list[tuple[str, Order | None, str]] = []
         async with self._order_lock:
-            await self._refresh_broker_state()
             await self._reconcile_open_orders()
-            targets = [p for p in self._positions.values() if symbol is None or p.symbol == symbol]
-            for pos in targets:
-                remaining = pos.qty + self._pending_qty(pos.symbol)
+            if not await self._refresh_broker_state():
+                raise ActionRefused(NO_POSITIONS)
+            targets = [s for s in self._positions if symbol is None or s == symbol]
+            for sym in targets:
+                problem = await self._prepare_exit(sym)
+                if problem:
+                    results.append((sym, None, problem))
+                    continue
+                pos = self._positions.get(sym)
+                if pos is None:
+                    results.append((sym, None, "it is already closed"))
+                    continue
+                remaining = pos.qty + self._pending_qty(sym)
                 if abs(remaining) < 1e-9 or (remaining > 0) != (pos.qty > 0):
-                    results.append((pos.symbol, None, "an order that closes it is already in flight"))
+                    results.append((sym, None, "an order that closes it is already in flight"))
                     continue
                 req = OrderRequest(
-                    symbol=pos.symbol,
+                    symbol=sym,
                     side=Side.SELL if remaining > 0 else Side.BUY,
                     qty=abs(remaining),
                     note="flatten",
                 )
                 order, _, detail = await self._submit(req, None)
-                results.append((pos.symbol, order, detail))
+                if order is not None:
+                    self._exit_retries.pop(sym, None)  # the operator's exit replaces the strategy's
+                results.append((sym, order, detail))
         if order_sent := [r for r in results if r[1] is not None]:
             log.warning("FLATTEN: %d order(s) sent", len(order_sent))
         return results
@@ -245,9 +340,13 @@ class SignalEngine:
         if not req.note:
             req.note = "manual"
         async with self._order_lock:
-            await self._refresh_broker_state()
             await self._reconcile_open_orders()
-            return await self._submit(req, None)
+            if not await self._settle(req.symbol):
+                return None, OutcomeKind.SUBMIT_FAILED, NO_POSITIONS
+            result = await self._submit(req, None)
+            if result[0] is not None:
+                self._exit_retries.pop(req.symbol, None)  # the operator has taken over
+            return result
 
     async def preview_order(self, req: OrderRequest) -> dict[str, object]:
         """What risk would say to this order right now, without sending it or changing any state."""
@@ -258,7 +357,7 @@ class SignalEngine:
         positions = self._positions_with_pending()
         ok, why = (True, "ok")
         if self.risk:
-            ok, why = self.risk.check(req, tick, positions, self._account, commit=False)
+            ok, why = self.risk.check(req, tick, self._exposure(req), self._account, commit=False)
         cur = next((p.qty for p in positions if p.symbol == req.symbol), 0.0)
         price = req.limit_price or (tick.price if tick else None)
         return {
@@ -393,6 +492,7 @@ class SignalEngine:
             try:
                 if self.broker:
                     await self._refresh_broker_state()
+                    self._begin_loss_baseline()  # only matters if the first account read failed
                 self._publish_state()
             except Exception:  # noqa: BLE001 - observability must never stop the engine
                 log.exception("heartbeat failed")
@@ -438,7 +538,8 @@ class SignalEngine:
                     log.exception("error handling %s", ev)
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
+            self.feed_error = e
             log.exception("data stream failed; stopping engine")
         finally:
             self.stop()  # end of stream or failure: without data there is nothing to do
@@ -462,7 +563,7 @@ class SignalEngine:
         for st in strategies:
             sig = st.on_tick(tick)
             if sig and not self._is_paused(st):
-                await self._emit(sig, st.timeframe)
+                await self._emit(sig, st.timeframe, st)
         if self._ticks_build_bars and tick.symbol not in self._bar_symbols:
             # One aggregator per (symbol, timeframe), fed once per event; its completed bar goes to
             # every strategy on that timeframe.
@@ -490,10 +591,10 @@ class SignalEngine:
                 continue
             sig = st.on_bar(bar)  # paused strategies keep their indicators current
             if sig and not self._is_paused(st):
-                await self._emit(sig, st.timeframe)
+                await self._emit(sig, st.timeframe, st)
 
     # ------------------------------------------------------------------ signals
-    async def _emit(self, sig: Signal, timeframe: Timeframe | None = None) -> None:
+    async def _emit(self, sig: Signal, timeframe: Timeframe | None = None, strategy: Strategy | None = None) -> None:
         signal_id = uuid4().hex
         self.signals.append(sig)
         del self.signals[:-MAX_HISTORY]
@@ -504,22 +605,44 @@ class SignalEngine:
             if asyncio.iscoroutine(r):
                 await r
         if self.execute:
-            await self._act(sig, signal_id)
+            await self._act(sig, signal_id, strategy)
 
-    async def _act(self, sig: Signal, signal_id: str | None = None) -> None:
+    async def _act(
+        self,
+        sig: Signal,
+        signal_id: str | None = None,
+        strategy: Strategy | None = None,
+        retry: _ExitRetry | None = None,
+    ) -> None:
         assert self.broker is not None
         async with self._order_lock:
-            await self._refresh_broker_state()
+            if retry is None:
+                self._exit_retries.pop(sig.symbol, None)  # the newest signal decides
+                retry = _ExitRetry(sig, signal_id, 0, 0.0, None, strategy)
+            elif self._exit_retries.get(sig.symbol) is not retry:
+                return  # replaced by a newer decision while waiting for the lock
+            elif not self._still_runs(retry.strategy):
+                log.warning("EXIT %s given up: its strategy is paused or removed; the position stays", sig.symbol)
+                del self._exit_retries[sig.symbol]
+                return
             await self._reconcile_open_orders()
-            cur = self._positions.get(sig.symbol)
-            # Orders in flight count as if they had filled: a second signal before the first order
-            # fills must not be sized from the stale position (it would duplicate the order).
-            cur_qty = (cur.qty if cur else 0.0) + self._pending_qty(sig.symbol)
+            if not await self._settle(sig.symbol):
+                self._not_sent(retry, NO_POSITIONS)
+                return
             target = {
                 SignalKind.LONG: self.default_qty * sig.strength,
                 SignalKind.SHORT: -self.default_qty * sig.strength,
                 SignalKind.FLAT: 0.0,
             }[sig.kind]
+            cur_qty = self._held_qty(sig.symbol)
+            if sig.kind == SignalKind.FLAT or (target - cur_qty) * cur_qty < 0:  # leaving, wholly or in part
+                problem = await self._prepare_exit(sig.symbol)
+                if problem:
+                    self._not_sent(retry, problem)
+                    return
+                cur_qty = self._held_qty(sig.symbol)
+            if self._exit_retries.get(sig.symbol) is retry:
+                del self._exit_retries[sig.symbol]  # it runs now; a new failure schedules the next one
             delta = round(target - cur_qty, 4)
             if abs(delta) < 1e-9:
                 log.info("no-op: %s already at %.2f", sig.symbol, cur_qty)
@@ -531,30 +654,179 @@ class SignalEngine:
                 qty=abs(delta),
                 note=f"{sig.strategy}:{sig.kind.value}",
             )
-            await self._submit(req, signal_id)
+            if retry.client_order_id:
+                req.client_order_id = retry.client_order_id
+            order, kind, detail = await self._submit(req, signal_id)
+            if sig.kind != SignalKind.FLAT:
+                return
+            if order is None and kind == OutcomeKind.SUBMIT_FAILED:
+                self._retry_later(retry, detail, req.client_order_id)
+            elif order is not None and order.status == OrderStatus.REJECTED:
+                self._retry_later(retry, "the broker rejected the order")
+            elif order is not None and not order.status.is_terminal:
+                self._exit_orders[order.id] = retry
 
-    def _pending_qty(self, symbol: str) -> float:
-        """Signed quantity still to fill on this symbol's open orders."""
-        return sum(
-            (o.qty - o.filled_qty) * (1 if o.side == Side.BUY else -1)
-            for o in self._open_orders.values()
-            if o.symbol == symbol
+    # ------------------------------------------------------------------ failed exits
+    def _still_runs(self, st: Strategy | None) -> bool:
+        return st is None or any(s is st and not paused for _, s, paused in self.strategy_states())
+
+    def _not_sent(self, r: _ExitRetry, why: str) -> None:
+        """Record that a signal's order could not even be sized; an exit is tried again later."""
+        sig = r.sig
+        log.warning("NOT SENT %s %s: %s", sig.symbol, sig.kind.value, why)
+        self._publish(SignalOutcome(r.signal_id, OutcomeKind.SUBMIT_FAILED, why))
+        if sig.kind == SignalKind.FLAT:
+            self._retry_later(r, why, r.client_order_id)
+
+    def _retry_later(self, r: _ExitRetry, why: str, client_order_id: str | None = None) -> None:
+        if self._killed:
+            return
+        wait = min(EXIT_RETRY_FIRST_SEC * 2 ** min(r.attempts, 20), EXIT_RETRY_MAX_SEC)
+        self._exit_retries[r.sig.symbol] = replace(
+            r, attempts=r.attempts + 1, due=time.monotonic() + wait, client_order_id=client_order_id
         )
+        log.warning("EXIT %s failed (%s); trying again in %.0f s", r.sig.symbol, why, wait)
+
+    async def _retry_exits(self) -> None:
+        while True:
+            await asyncio.sleep(EXIT_RETRY_CHECK_SEC)
+            try:
+                await self._retry_due_exits()
+            except Exception:  # noqa: BLE001 - one bad round must not end the retries
+                log.exception("retrying exits failed")
+
+    async def _retry_due_exits(self) -> None:
+        for r in list(self._exit_retries.values()):
+            if r.due <= time.monotonic():
+                await self._act(r.sig, r.signal_id, retry=r)
+
+    # ------------------------------------------------------------------ positions and orders in flight
+    def _pending_qty(self, symbol: str) -> float:
+        """Signed quantity still to fill on this symbol's market orders.
+
+        Limit orders are left out: they may never fill, so an exit sized as if they had would sell
+        shares nobody holds.
+        """
+        return sum(_unfilled(o) for o in self._open_orders.values() if o.symbol == symbol and not _rests(o))
+
+    def _held_qty(self, symbol: str) -> float:
+        """The position once market orders in flight have filled. Without them a second signal
+        before the first fill would duplicate the order."""
+        cur = self._positions.get(symbol)
+        return (cur.qty if cur else 0.0) + self._pending_qty(symbol)
 
     def _positions_with_pending(self) -> list[Position]:
-        """Positions as they will be once every open order has filled: what risk must judge."""
+        """Positions as they will be once every market order in flight has filled."""
         out = {p.symbol: p for p in self._positions.values()}
         for symbol in {o.symbol for o in self._open_orders.values()}:
-            pending = self._pending_qty(symbol)
-            cur = out.get(symbol)
-            qty = (cur.qty if cur else 0.0) + pending
-            if abs(qty) < 1e-9:
-                out.pop(symbol, None)
-            elif cur:
-                out[symbol] = replace(cur, qty=qty)
-            else:
-                out[symbol] = Position(symbol, qty, 0.0)
+            _set_qty(out, symbol, self._held_qty(symbol))
         return list(out.values())
+
+    def _exposure(self, req: OrderRequest) -> list[Position]:
+        """What risk must judge ``req`` against: the worst case over resting limit orders.
+
+        On the order's own symbol, resting orders on the same side count as filled and those on the
+        other side do not, so they neither free room under a cap nor make a sale look like an exit.
+        On symbols without a position, a resting order counts as the position it would open.
+        """
+        out = {p.symbol: p for p in self._positions_with_pending()}
+        held = set(out)
+        for o in self._open_orders.values():
+            if _rests(o) and (o.side == req.side if o.symbol == req.symbol else o.symbol not in held):
+                cur = out.get(o.symbol)
+                _set_qty(out, o.symbol, (cur.qty if cur else 0.0) + _unfilled(o))
+        return list(out.values())
+
+    async def _settle(self, symbol: str) -> bool:
+        """Bring the position and this symbol's open orders to one consistent view.
+
+        Positions are read first, orders second: an order that is still unfilled then was unfilled
+        in the position too. If one moved, both are read again; otherwise a fill whose push update
+        is still queued would count twice. False when the broker gave no usable answer, also about
+        a single order: guessing whether it filled could sell shares twice.
+        """
+        if not await self._resolve_unanswered(symbol):
+            return False
+        for _ in range(3):
+            if not await self._refresh_broker_state():
+                return False
+            changed = await self._reread_orders(symbol)
+            if changed is None:
+                return False
+            if not changed:
+                return True
+        return False
+
+    async def _resolve_unanswered(self, symbol: str) -> bool:
+        """Find out whether failed submits on the symbol reached the broker. False while unknown."""
+        assert self.broker is not None
+        for cid, (req, since) in list(self._unanswered.items()):
+            if req.symbol != symbol:
+                continue
+            try:
+                found = await self.broker.find_order(cid)
+            except Exception as e:  # noqa: BLE001
+                if time.monotonic() - since < OPEN_ORDER_FORGET_SEC:
+                    log.warning("cannot tell yet whether order %s on %s was placed: %s", cid, symbol, e)
+                    return False
+                log.warning("giving up on finding order %s on %s: %s", cid, symbol, e)
+                found = None
+            if self._unanswered.pop(cid, None) and found is not None:  # else an update identified it meanwhile
+                self._adopt(found, req)
+        return True
+
+    def _adopt(self, o: Order, req: OrderRequest) -> None:
+        """Track an order whose submit seemed to fail although the broker has it."""
+        log.warning("order %s on %s did reach the broker although its submit failed", o.id, o.symbol)
+        self._early.pop(o.id, None)
+        if not o.status.is_terminal:
+            self._open_orders[o.id] = replace(o, type=req.type)
+        r = self._exit_retries.get(req.symbol)
+        if r and r.client_order_id == o.client_order_id:
+            r.client_order_id = None  # used up: a further try is a new order
+            if not o.status.is_terminal:
+                self._exit_orders[o.id] = r
+
+    async def _reread_orders(self, symbol: str) -> bool | None:
+        """Ask the broker about every open order on the symbol. True when any of them changed, None
+        when one could not be read (``_reconcile_open_orders`` forgets it in the end)."""
+        assert self.broker is not None
+        changed = unread = False
+        for o in [o for o in self._open_orders.values() if o.symbol == symbol]:
+            try:
+                fresh = await self.broker.get_order(o.id)
+            except Exception as e:  # noqa: BLE001
+                log.warning("could not re-read order %s: %s", o.id, e)
+                unread |= o.id in self._open_orders
+                continue
+            if o.id not in self._open_orders:  # a push update finished it meanwhile
+                changed = True
+                continue
+            changed |= fresh.status.is_terminal or fresh.filled_qty != o.filled_qty
+            self._track(fresh)
+        return None if unread else changed
+
+    async def _prepare_exit(self, symbol: str) -> str:
+        """Cancel the symbol's resting orders and settle. Returns why the exit cannot go ahead, or ''."""
+        assert self.broker is not None
+        for oid in [o.id for o in self._open_orders.values() if o.symbol == symbol and _rests(o)]:
+            log.warning("cancelling resting order %s on %s: the position is being closed", oid, symbol)
+            deadline = time.monotonic() + CANCEL_CONFIRM_SEC
+            try:
+                await self.broker.cancel_order(oid)
+            except Exception as e:  # noqa: BLE001 - it may just have filled: the re-read below tells
+                log.warning("cancel of order %s failed: %s", oid, e)
+                deadline = 0.0
+            await self._reread_orders(symbol)
+            while oid in self._open_orders and time.monotonic() < deadline:
+                await asyncio.sleep(CANCEL_POLL_SEC)
+                await self._reread_orders(symbol)
+            if oid in self._open_orders:
+                return (
+                    f"open order {oid} could not be cancelled, so nothing was sent; "
+                    "cancel it in the broker's app, then try again"
+                )
+        return "" if await self._settle(symbol) else NO_POSITIONS
 
     async def _reconcile_open_orders(self) -> None:
         """Ask the broker about open orders we have not heard of for a while (a lost push update
@@ -571,17 +843,49 @@ class SignalEngine:
                 if age > OPEN_ORDER_FORGET_SEC:
                     log.warning("forgetting open order %s after %.0fs: %s", oid, age, e)
                     self._open_orders.pop(oid, None)
+                    self._exit_orders.pop(oid, None)
                 continue
-            self._track(fresh)
+            if oid in self._open_orders:  # else a push update finished it while we asked
+                self._track(fresh)
 
     def _track(self, order: Order) -> None:
         """Remember an order while it is in flight; forget it once it is terminal."""
         if order.status.is_terminal:
             self._open_orders.pop(order.id, None)
+            exit_ = self._exit_orders.pop(order.id, None)
+            if exit_ and order.status == OrderStatus.REJECTED:  # a cancel, in contrast, is somebody's decision
+                self._retry_later(exit_, "the broker rejected the order")
         elif order.id in self._open_orders or order.source == getattr(self.broker, "name", ""):
             prev = self._open_orders.get(order.id)
-            # keep our own submit time: recheck/forget ages are measured from it
-            self._open_orders[order.id] = replace(order, ts=prev.ts) if prev else order
+            # keep our own submit time (recheck/forget ages are measured from it) and the type we sent
+            self._open_orders[order.id] = replace(order, ts=prev.ts, type=prev.type) if prev else order
+
+    def _on_order_update(self, o: Order) -> None:
+        if o.id in self._open_orders:
+            self._track(o)
+            return
+        # Not ours, or the reply to our submit is still on its way: keep it for _submit().
+        self._early.pop(o.id, None)
+        self._early[o.id] = replace(o)
+        if len(self._early) > MAX_HISTORY:
+            del self._early[next(iter(self._early))]
+        if lost := self._unanswered.pop(o.client_order_id, None):
+            self._adopt(o, lost[0])
+
+    async def _find_lost(self, req: OrderRequest) -> Order | None:
+        """After a failed submit: did the broker get the order anyway? Remembers it when unsure."""
+        assert self.broker is not None
+        cid = req.client_order_id
+        self._unanswered[cid] = (req, time.monotonic())
+        found = next((o for o in self._early.values() if o.client_order_id == cid), None)
+        if found is None:
+            try:
+                found = await self.broker.find_order(cid)
+            except Exception as e:  # noqa: BLE001
+                log.warning("cannot tell whether order %s on %s was placed: %s", cid, req.symbol, e)
+        if found is not None:
+            self._unanswered.pop(cid, None)
+        return found  # None may also mean "not yet": _settle() asks again before the next order
 
     async def _submit(self, req: OrderRequest, signal_id: str | None) -> tuple[Order | None, OutcomeKind, str]:
         """The one path every order takes: risk check, submit, track, publish.
@@ -591,10 +895,12 @@ class SignalEngine:
         """
         assert self.broker is not None
         what = f"{req.side.value} {req.qty:g}"
+        if self._killed:
+            why = "the kill switch was used and the engine is stopping"
+            self._publish(SignalOutcome(signal_id, OutcomeKind.SUBMIT_FAILED, f"{what}: {why}"))
+            return None, OutcomeKind.SUBMIT_FAILED, why
         if self.risk:
-            ok, why = self.risk.check(
-                req, self.last_tick.get(req.symbol), self._positions_with_pending(), self._account
-            )
+            ok, why = self.risk.check(req, self.last_tick.get(req.symbol), self._exposure(req), self._account)
             if not ok:
                 log.warning("RISK REJECT %s %s %s: %s", req.side.value, req.qty, req.symbol, why)
                 self._publish(SignalOutcome(signal_id, OutcomeKind.RISK_REJECT, f"{what}: {why}"))
@@ -605,12 +911,20 @@ class SignalEngine:
             order = await self.broker.submit_order(req)
         except Exception as e:  # noqa: BLE001
             log.exception("submit failed for %s", req)
-            self._publish(SignalOutcome(signal_id, OutcomeKind.SUBMIT_FAILED, f"{what}: {e}", req.client_order_id))
-            return None, OutcomeKind.SUBMIT_FAILED, str(e)
+            found = await self._find_lost(req)
+            if found is None:
+                self._publish(SignalOutcome(signal_id, OutcomeKind.SUBMIT_FAILED, f"{what}: {e}", req.client_order_id))
+                return None, OutcomeKind.SUBMIT_FAILED, str(e)
+            log.warning("order %s on %s did reach the broker although its submit failed", found.id, req.symbol)
+            order = found
+        early = self._early.pop(order.id, None)
+        if early is not None and not order.status.is_terminal:
+            order = early  # the push update overtook the reply, so it is the newer view
+        order.type = req.type
         self.orders.append(order)
         del self.orders[:-MAX_HISTORY]
         if not order.status.is_terminal:
-            self._open_orders[order.id] = order
+            self._open_orders[order.id] = replace(order)  # a copy: adapters may update theirs in place
         self._publish(SignalOutcome(signal_id, OutcomeKind.ORDER, what, req.client_order_id))
         self._publish(OrderEvent(order, origin=req.note, signal_id=signal_id))
         log.info(
@@ -624,13 +938,17 @@ class SignalEngine:
         )
         return order, OutcomeKind.ORDER, what
 
-    async def _refresh_broker_state(self) -> None:
+    async def _refresh_broker_state(self) -> bool:
+        """Re-read positions and account. True when the positions are fresh (the account may not be)."""
         assert self.broker is not None
+        fresh = False
         try:
             self._positions = {p.symbol: p for p in await self.broker.get_positions()}
+            fresh = True
             self._account = await self.broker.get_account()
         except Exception as e:  # noqa: BLE001
             log.warning("broker state refresh failed: %s", e)
+        return fresh
 
     async def _consume_order_updates(self) -> None:
         assert self.broker is not None
@@ -645,8 +963,7 @@ class SignalEngine:
                     o.avg_fill_price,
                 )
                 self._publish(OrderEvent(o, update=True))
-                if o.id in self._open_orders:
-                    self._track(o)
+                self._on_order_update(o)
                 if o.status.is_terminal:
                     await self._refresh_broker_state()
                     self._publish_state()
@@ -655,3 +972,20 @@ class SignalEngine:
         except Exception:  # noqa: BLE001
             # Positions are re-read before every order anyway, so trading can continue.
             log.exception("order update stream failed; continuing without push updates")
+
+
+def _rests(o: Order) -> bool:
+    return o.type == OrderType.LIMIT
+
+
+def _unfilled(o: Order) -> float:
+    """Signed quantity an order may still add to the position."""
+    return (o.qty - o.filled_qty) * (1 if o.side == Side.BUY else -1)
+
+
+def _set_qty(positions: dict[str, Position], symbol: str, qty: float) -> None:
+    cur = positions.get(symbol)
+    if abs(qty) < 1e-9:
+        positions.pop(symbol, None)
+    else:
+        positions[symbol] = replace(cur, qty=qty) if cur else Position(symbol, qty, 0.0)

@@ -31,11 +31,11 @@
     <rect x="20" y="220" width="200" height="60" rx="8" fill="#fee2e2" stroke="#b91c1c"/>
     <text x="120" y="246" font-weight="600">Live connectivity</text><text x="120" y="264" fill="#5b6472" font-size="12">Alpaca stream, XTB session</text>
     <rect x="240" y="220" width="200" height="60" rx="8" fill="#fee2e2" stroke="#b91c1c"/>
-    <text x="340" y="246" font-weight="600">Reconnect</text><text x="340" y="264" fill="#5b6472" font-size="12">not implemented either</text>
-    <rect x="460" y="220" width="200" height="60" rx="8" fill="#fee2e2" stroke="#b91c1c"/>
-    <text x="560" y="246" font-weight="600">Kill switch end to end</text><text x="560" y="264" fill="#5b6472" font-size="12">no CLI trigger exists</text>
-    <rect x="680" y="220" width="200" height="60" rx="8" fill="#fee2e2" stroke="#b91c1c"/>
-    <text x="780" y="246" font-weight="600">Multi-strategy runs</text><text x="780" y="264" fill="#5b6472" font-size="12">shared aggregator</text>
+    <text x="340" y="246" font-weight="600">Reconnect</text><text x="340" y="264" fill="#5b6472" font-size="12">XTB: not implemented</text>
+    <rect x="460" y="220" width="200" height="60" rx="8" fill="#d1fae5" stroke="#047857"/>
+    <text x="560" y="246" font-weight="600">Orders, exit codes</text><text x="560" y="264" fill="#5b6472" font-size="12">test_order_safety, test_exit_code</text>
+    <rect x="680" y="220" width="200" height="60" rx="8" fill="#d1fae5" stroke="#047857"/>
+    <text x="780" y="246" font-weight="600">Admin console</text><text x="780" y="264" fill="#5b6472" font-size="12">test_console*.py, test_controls.py</text>
     <text x="450" y="312" fill="#5b6472" font-size="12">Nothing in the suite touches the network. Live behaviour is checked by hand (Exploratory testing).</text>
   </g>
 </svg>

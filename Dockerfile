@@ -1,23 +1,23 @@
-# syntax=docker/dockerfile:1
-
-# ---- build: wheel for the app and wheels for all its dependencies ----
-FROM python:3.12-slim AS build
+# ---- build: wheel for the app and wheels for its locked dependencies (make lock) ----
+FROM docker.io/library/python:3.12-slim AS build
 WORKDIR /src
 RUN pip install --no-cache-dir build
+COPY requirements.lock ./
+RUN pip wheel --no-cache-dir --no-deps --require-hashes --wheel-dir /wheels -r requirements.lock
 COPY pyproject.toml README.md LICENSE ./
 COPY tradesignals ./tradesignals
-RUN python -m build --wheel --outdir /wheels \
- && pip wheel --no-cache-dir --wheel-dir /wheels "$(ls /wheels/*.whl)[alpaca,console,tui]"
+RUN python -m build --wheel --outdir /wheels
 
 # ---- runtime: installs only from the prebuilt wheels ----
-FROM python:3.12-slim
+FROM docker.io/library/python:3.12-slim
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1
 RUN useradd --system --create-home --uid 10001 app \
  && mkdir /data && chown app /data
 COPY --from=build /wheels /wheels
-RUN pip install --no-index --find-links=/wheels "$(ls /wheels/tradesignals-*.whl)[alpaca,console,tui]" \
+RUN pip install --no-index --no-deps /wheels/*.whl \
+ && pip check \
  && rm -rf /wheels
 USER app
 WORKDIR /data

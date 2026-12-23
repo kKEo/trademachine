@@ -31,7 +31,7 @@ The console never shows a key or a password. The System page lists a fixed set o
 
 ## The audit trail
 
-Every action attempted through the console is written to the `audit_log` table with its target and its result: the success message, `refused: <why>` or `failed: <error>`. Refusals by the guard (wrong token, wrong origin) happen before the action and are not audited. The Risk and System pages show the latest entries.
+Every action attempted through the console is written to the `audit_log` table with its target and its result: the success message, `refused: <why>`, `incomplete: <what is left>` (kill switch) or `failed: <error>`. If the entry itself cannot be written, the action still stands: the console shows a warning and the program's log holds the entry. Refusals by the guard (wrong token, wrong origin) happen before the action and are not audited. The Risk and System pages show the latest entries.
 
 ## Where the protection ends
 

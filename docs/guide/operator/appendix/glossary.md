@@ -14,9 +14,9 @@ Terms as used in this guide and in the code.
 
 **Delta.** `target − held`, the signed share quantity the engine must trade to reach the target position.
 
-**Halt / halt latch.** `RiskManager.halted`, set by the loss rule or the kill switch; every later order is rejected until the process restarts.
+**Halt / halt latch.** `RiskManager.halted`, set by the loss rule, the kill switch or an operator; orders that add risk are rejected until an operator resumes or the process restarts. Orders that only reduce a position still pass.
 
-**Kill switch.** `SignalEngine.kill_switch()`: halt, cancel pending orders, stop. Not wired to the CLI.
+**Kill switch.** `SignalEngine.kill_switch()`: halt, cancel pending orders, stop. Reached from the admin console and the terminal view; there is no CLI flag.
 
 **Live guard.** `check_live_guard()` in the CLI: refuses `--execute` when `broker.paper` is false unless `--allow-live` is given.
 
@@ -36,9 +36,11 @@ Terms as used in this guide and in the code.
 
 **Refcounted session.** `XtbSession`, shared by the XTB data and broker adapters and closed when the last user closes it.
 
+**Resting order.** A limit order waiting at the broker. It counts towards the risk limits but not towards the shares held; an exit cancels it first.
+
 **Signal-only.** A run without `--execute` (or without a broker): signals are logged, nothing is sent.
 
-**Stale quote.** A last tick older than `RISK_MAX_QUOTE_AGE_SEC`; blocks orders.
+**Stale quote.** A last tick older than `RISK_MAX_QUOTE_AGE_SEC`; blocks orders that add risk.
 
 **Stream session id.** The token XTB returns at login, sent with every stream-socket subscription.
 

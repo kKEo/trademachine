@@ -20,7 +20,7 @@ Rules the engine relies on:
 1. **Pure.** No I/O, no broker access, no provider knowledge, no clock reads. Everything the strategy knows comes through `on_bar` and `on_tick`. This is what makes warm-up and replay tests possible.
 2. **Per-symbol state.** `on_bar` receives bars for every symbol in `self.symbols` interleaved; keep indicator state in dicts keyed by symbol, and return `None` for a symbol you do not know.
 3. **Signals mean target positions, not trades.** `LONG` means "hold `qty × strength`", `FLAT` means "hold nothing", `SHORT` means a negative target. The engine computes the delta against the broker position; emitting `LONG` twice in a row is harmless (second one is a `no-op`).
-4. **`strength`** is documented as 0..1 and multiplies `--qty`; it is not validated (`tradesignals/models.py:149`). Keep it in range and remember that fractional results produce fractional share quantities.
+4. **`strength`** is documented as 0..1 and multiplies `--qty`; it is not validated (`tradesignals/models.py:150`). Keep it in range and remember that fractional results produce fractional share quantities.
 5. **`SHORT`** opens a short on brokers that allow it. On XTB with the `.US` suffix that is a leveraged CFD position; with `.US_9` XTB rejects it. Neither built-in strategy emits it.
 6. **Warm-up signals are discarded**, but the state they build is kept. If your strategy keeps an "in position" flag, it will reflect history, not the broker; see how `rsi_reversion` can start believing it is in a trade.
 7. **No parameter validation exists upstream.** `SMA(0)` divides by zero; `SmaCross(fast=30, slow=10)` runs happily with inverted meaning. Validate in `__init__`.

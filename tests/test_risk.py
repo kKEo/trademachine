@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+import pytest
 from helpers import T0
 
 from tradesignals.models import Account, OrderRequest, Position, Side, Tick
@@ -99,3 +100,23 @@ def test_limits_from_env(monkeypatch):
     monkeypatch.delenv("RISK_MAX_POSITION_QTY", raising=False)
     limits = RiskLimits.from_env()
     assert (limits.max_order_notional, limits.max_open_positions, limits.max_position_qty) == (1234.5, 2, 50)
+
+
+def test_limits_from_env_blank_uses_defaults_and_nan_is_refused(monkeypatch):
+    monkeypatch.setenv("RISK_MAX_DAILY_LOSS", "")
+    assert RiskLimits.from_env().max_daily_loss == 200
+    monkeypatch.setenv("RISK_MAX_DAILY_LOSS", "nan")  # every comparison with nan is false: the limit would be off
+    with pytest.raises(ValueError, match="RISK_MAX_DAILY_LOSS"):
+        RiskLimits.from_env()
+
+
+def test_baseline_is_set_once_and_restarts_after_resume():
+    rm = RiskManager(RiskLimits(max_daily_loss=200))
+    rm.begin(Account(10_000, 10_000, 10_000))
+    rm.begin(Account(9_000, 9_000, 9_000))
+    assert rm.start_equity == 10_000
+    ok, why = rm.check(req(), tick(), [], Account(9_700, 9_700, 9_700), now=T0)
+    assert not ok and why.startswith("daily loss")
+    rm.resume()
+    rm.begin(Account(9_700, 9_700, 9_700))
+    assert rm.start_equity == 9_700

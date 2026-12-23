@@ -1,6 +1,8 @@
 """Event bus, SQLite store and the engine's publishing (Phase 0 of the admin console)."""
 
 import asyncio
+import threading
+import time
 
 from helpers import T0, bars, ticks, wave
 
@@ -283,3 +285,43 @@ async def test_store_failure_never_stops_trading():
     await writer.stop()
     assert len(eng.orders) >= 2  # trading went on
     assert writer.failed_batches >= 1
+
+
+async def test_stopping_during_a_write_keeps_that_batch():
+    """The database is closed right after stop(): a batch still being written then would be lost silently."""
+    store, bus = Store(), EventBus()
+    writer = StoreWriter(store, bus, store.start_run())
+    original, started = store.apply, threading.Event()
+
+    def slow(run_id, events):
+        started.set()
+        time.sleep(0.1)
+        original(run_id, events)
+
+    store.apply = slow
+    writer.start()
+    bus.publish(SignalEvent("s1", Signal("AAPL", SignalKind.LONG, "sma_cross", T0), "1m"))
+    while not started.is_set():
+        await asyncio.sleep(0.001)
+    await writer.stop()
+    assert store.counts()["signals"] == 1
+    store.close()
+
+
+async def test_stopping_during_a_write_that_fails_does_not_hang():
+    store, bus = Store(), EventBus()
+    writer, started = StoreWriter(store, bus, "run"), threading.Event()
+
+    def failing(run_id, events):
+        started.set()
+        time.sleep(0.05)
+        raise OSError("disk full")
+
+    store.apply = failing
+    writer.start()
+    bus.publish(SignalEvent("s1", Signal("AAPL", SignalKind.LONG, "sma_cross", T0), "1m"))
+    while not started.is_set():
+        await asyncio.sleep(0.001)
+    await asyncio.wait_for(writer.stop(), timeout=2)
+    assert writer.failed_batches == 1
+    store.close()

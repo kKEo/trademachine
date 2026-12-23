@@ -151,11 +151,40 @@ async def test_cancel_all_deletes_every_pending_order_but_leaves_positions():
     assert all(t["type"] == 4 for t in s.transactions())
 
 
-async def test_cancel_all_rejection_is_logged_not_raised(caplog):
-    s = FakeSession(trades=[trade(10, cmd=2)], status=4)
-    with caplog.at_level(logging.WARNING, logger="tradesignals.xtb"):
+async def test_cancel_all_tries_every_order_then_reports_the_rejected_ones(caplog):
+    s = FakeSession(trades=[trade(10, cmd=2), trade(11, cmd=3)], status=4)
+    with caplog.at_level(logging.WARNING, logger="tradesignals.xtb"), pytest.raises(RuntimeError, match="10.*11"):
         await broker(s).cancel_all()
+    assert [t["order"] for t in s.transactions()] == [10, 11]
     assert any("cancel 10 failed" in r.getMessage() for r in caplog.records)
+
+
+async def test_limit_order_that_would_close_a_position_is_refused():
+    """xAPI closes at the market only; sending it would sell at once, whatever the limit."""
+    s = FakeSession(trades=[trade(777, cmd=0, volume=5.0)])
+    with pytest.raises(ValueError, match="market order"):
+        await broker(s).submit_order(OrderRequest("AAPL", Side.SELL, 5, OrderType.LIMIT, 200.0))
+    assert s.transactions() == []
+    await broker(s).submit_order(OrderRequest("AAPL", Side.BUY, 1, OrderType.LIMIT, 50.0))  # adding is fine
+    assert s.transactions()[0]["cmd"] == 2
+
+
+@pytest.mark.parametrize(
+    "trades,status,filled",
+    [
+        ([trade(1001, cmd=2)], OrderStatus.ACCEPTED, 0.0),
+        ([], OrderStatus.CANCELLED, 0.0),
+        ([trade(1001, cmd=0, volume=2.0, open_price=89.5)], OrderStatus.FILLED, 2.0),
+    ],
+)
+async def test_get_order_tells_whether_a_pending_order_still_rests(trades, status, filled):
+    s = FakeSession()
+    b = broker(s)
+    o = await b.submit_order(OrderRequest("AAPL", Side.BUY, 2, OrderType.LIMIT, 90.0))
+    assert o.type == OrderType.LIMIT
+    s.trades = trades
+    fresh = await b.get_order(o.id)
+    assert (fresh.status, fresh.filled_qty, fresh.symbol) == (status, filled, "AAPL")
 
 
 async def test_get_positions_aggregates_trades_per_symbol():

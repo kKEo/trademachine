@@ -78,10 +78,16 @@ class Broker(ABC):
     async def cancel_order(self, order_id: str) -> None: ...
 
     @abstractmethod
-    async def cancel_all(self) -> None: ...
+    async def cancel_all(self) -> None:
+        """Try to cancel every open order; raise afterwards, naming those that could not be cancelled."""
 
     @abstractmethod
     async def get_order(self, order_id: str) -> Order: ...
+
+    async def find_order(self, client_order_id: str) -> Order | None:
+        """Look up an order whose submit failed without a clear answer. None: not there, or this
+        broker cannot search by our id. Raise when the question could not be answered."""
+        return None
 
     @abstractmethod
     async def get_positions(self) -> list[Position]: ...

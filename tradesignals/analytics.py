@@ -128,12 +128,13 @@ def round_trips(fills: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     """Turn fills into round trips: from flat, through any adds and partial exits, back to flat.
 
     ``fills`` are order rows (``symbol``, ``side``, ``filled_qty``, ``avg_fill_price``, ``ts`` and
-    optionally ``signal_ts`` / ``strategy`` / ``origin``), oldest first. Fills without a price are
-    skipped. A fill that takes a position through zero closes one trip and opens the next. The
-    last trip of a symbol may still be open (``open`` is true, ``exit_*`` are None).
-    Trips are returned oldest first by entry time.
+    optionally ``signal_ts`` / ``strategy`` / ``origin``), oldest first. Fills with a different
+    ``book`` never meet: each book holds its own positions. Fills without a price are skipped. A
+    fill that takes a position through zero closes one trip and opens the next. The last trip of a
+    symbol may still be open (``open`` is true, ``exit_*`` are None). Trips are returned oldest
+    first by entry time.
     """
-    state: dict[str, dict[str, Any]] = {}
+    state: dict[tuple[Any, str], dict[str, Any]] = {}
     trips: list[dict[str, Any]] = []
 
     def start(f: dict[str, Any], when: float, direction: int) -> dict[str, Any]:
@@ -141,6 +142,10 @@ def round_trips(fills: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
             "symbol": f["symbol"],
             "direction": "long" if direction > 0 else "short",
             "strategy": f.get("strategy") or (f.get("origin") or "").split(":")[0] or "manual",
+            "account": f.get("account"),
+            "book": f.get("book"),
+            "entry_signal_id": f.get("signal_id"),
+            "exit_signal_id": None,
             "entry_ts": when,
             "exit_ts": None,
             "qty": 0.0,  # largest size the position reached
@@ -160,7 +165,7 @@ def round_trips(fills: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
         if price is None or qty <= EPS:
             continue
         when = f.get("signal_ts") or f["ts"]
-        st = state.setdefault(f["symbol"], {"pos": 0.0, "avg": 0.0, "trip": None})
+        st = state.setdefault((f.get("book"), f["symbol"]), {"pos": 0.0, "avg": 0.0, "trip": None})
         remaining = qty if f["side"] == "buy" else -qty
         while abs(remaining) > EPS:
             pos = st["pos"]
@@ -189,6 +194,7 @@ def round_trips(fills: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
                 if abs(st["pos"]) <= EPS:
                     st["pos"] = 0.0
                     trip["open"], trip["exit_ts"] = False, when
+                    trip["exit_signal_id"] = f.get("signal_id")
                     st["trip"] = None
 
     for t in trips:
@@ -210,7 +216,7 @@ def trip_stats(trips: Iterable[dict[str, Any]]) -> dict[str, Any]:
     holds = [t["hold_sec"] for t in closed if t["hold_sec"] is not None]
     return {
         "trades": len(closed),
-        "open": len(trips) - len(closed),
+        "open": sum(t["open"] and not t.get("run_ended") for t in trips),
         "wins": len(wins),
         "losses": len(losses),
         "win_rate": len(wins) / len(closed) * 100 if closed else None,

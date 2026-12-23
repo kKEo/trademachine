@@ -1,26 +1,23 @@
 # Test debt and untested paths
 
-The suite is green and covers the engine, the risk rules, the paper broker and the pure parts of both adapters. This page lists what it does **not** cover, ranked by what the gap protects, so that the next test is the one that matters most. Each row names the suggested test.
+The suite is green and covers the engine, the risk rules, the paper broker, the console, the exit codes and the offline parts of both adapters. This page lists what it does **not** cover, ranked by what the gap protects, so that the next test is the one that matters most. Each row names the suggested test.
 
 ## Untested paths
 
 | Priority | Path | Why it matters | Suggested test |
 |---|---|---|---|
 | 1 | Live connectivity of `AlpacaData`/`AlpacaBroker` and `XtbSession` (login, subscribe, stream parsing, keep-alive, throttle timing) | the only code that talks to money is exercised by hand only | a recorded-session test: feed `XtbData.stream()` a fake websocket yielding captured `tickPrices` JSON and assert the `Tick`s; time the 0.21 s throttle with a fake clock |
-| 2 | Alpaca stream task ending silently (library loop returned) | the engine stays up and silent; nothing is logged | make `AlpacaData.stream()` watch `self._task` and raise when it finishes; test with a task that completes |
-| 3 | Reconnect | not implemented; a test would define the contract | once implemented: a provider whose stream raises twice then succeeds, assert resubscribe |
-| 4 | Kill switch end to end | closed: the console and the terminal UI trigger it and tests drive both (`tests/test_controls.py::test_console_kill_switch_needs_the_typed_word_and_stops_the_engine`, `tests/test_tui.py::test_kill_switch_needs_the_typed_word`) | nothing owed; there is still no CLI flag or signal for it |
-| 5 | Risk policy on exits | settled: orders that only reduce a position always pass risk, pinned by `tests/test_risk.py::test_halt_blocks_new_risk_but_never_an_exit` | nothing owed; extend that test when a new rule is added so that exits stay exempt |
-| 6 | Orders in flight between submit and terminal update | closed: `RestingBroker` in `tests/test_controls.py` keeps orders open until the test fills them (`tests/test_controls.py::test_second_signal_before_the_fill_does_not_duplicate_the_order`) | partial fills delivered as several updates are still untested |
-| 7 | Several strategies sharing one `(symbol, timeframe)` aggregator | closed (`tests/test_management.py::test_two_strategies_on_one_symbol_and_timeframe_both_get_every_bar`) | nothing owed |
+| 2 | Alpaca reconnecting for hours without success | alpaca-py logs each attempt; the engine stays up without prices and raises no alarm | needs a rule first: how long without data in market hours is a failure |
+| 3 | Reconnect of the XTB session | not implemented; a test would define the contract | once implemented: a session whose stream raises twice then succeeds, assert resubscribe |
+| 6 | Partial fills delivered as several updates | sizing uses the unfilled part of an order; the fakes fill in one step | let `RestingBroker` in `tests/test_controls.py` fill in two steps, with a signal in between |
 | 8 | `on_signal` callback: coroutine awaited, Future not awaited, exception drops the order | embedding programs rely on it | three small engine tests with a replay |
-| 9 | `_run()` in the CLI end to end (symbol parsing, strategy kwargs, paper-mark wiring, signal handlers, and now the `--db` / `--console` wiring in `_start_console()`) | mostly closed: `tests/test_cli_console.py::test_db_flag_persists_a_run` and `tests/test_cli_console.py::test_console_flag_serves_the_console_while_the_engine_runs` run `_run()` with a replay feed registered for the test; signal handlers and the live adapters' wiring remain untested | run `_run()` with `--data` pointing at a registered replay provider (needs a test-only registry entry) |
+| 9 | Signal handlers and the live adapters' wiring in the CLI's `_run()` | the rest of `_run()` is covered with a replay feed (`tests/test_cli_console.py`, `tests/test_cli_startup.py`, `tests/test_exit_code.py`) | start the program in a subprocess on a replay feed, send `SIGTERM`, assert exit 0 |
 | 10 | Warm-up overlapping the live bucket | first live bar can duplicate history | replay with history ending inside the current minute; assert one bar per bucket (fails today) |
 | 11 | `SMA(0)`, `SmaCross(fast >= slow)`, RSI on a flat series, `Signal.strength` outside 0..1 | silent nonsense instead of an error | parameter-validation tests once validation exists |
-| 12 | Bad `RISK_*` values, `make_data()` with a missing extra | both raise with a traceback today | `pytest.raises` tests pinning the messages |
 | 13 | Models: `Tick.price` preferring `last`, `OrderStatus.is_terminal`, `Timeframe.seconds` | cheap, and they anchor every other test | one parametrised file |
 | 14 | Browser scripts of the console (`app.js`, `charts.js`) | live updates, the action forms and the charts run only in a browser; a broken script leaves pages static but server tests green | a headless-browser smoke test against `scripts/console-demo.py`: open each page, assert no console error and that a quote updates the tape |
-| 15 | The console server on a real socket | closed: one test starts uvicorn on a free loopback port, another takes the port first (`tests/test_cli_console.py::test_console_flag_serves_the_console_while_the_engine_runs`, `tests/test_cli_console.py::test_console_port_in_use_does_not_stop_the_engine`) | long-lived event streams across a shutdown are untested |
+| 15 | Long-lived event streams of the console across a shutdown | a browser tab left open must not delay the exit | keep `/events` open in `tests/test_cli_console.py` and stop the engine |
+| 17 | The deployment: playbook, container unit, restart policy, `make vm-backup` | tried by hand on a test container; the suite checks the files only (`tests/test_deployment.py`) | run the playbook in CI against a systemd container |
 | 16 | Console actions against Alpaca paper and XTB demo | flatten, cancel and manual orders are tested on the in-memory brokers only | recorded-session tests once the adapters have them (see row 1) |
 
 ## Weak spots in existing tests
@@ -33,4 +30,4 @@ The suite is green and covers the engine, the risk rules, the paper broker and t
 
 ## Reading the gaps against the product
 
-The operator guide's [Known gaps and roadmap](../../operator/develop/known-gaps.md) lists the product-level consequences of rows 2 to 7 above (H2 to H5, M3, M5). When one of those is fixed, write the test from this table first; it will fail, then pass, and the row can be deleted from both pages.
+The operator guide's [Known gaps and roadmap](../../operator/develop/known-gaps.md) lists the product-level side of the same gaps (H4, H7, M3). When you fix one, write the test from this table first; it will fail, then pass, and the row can be deleted here.

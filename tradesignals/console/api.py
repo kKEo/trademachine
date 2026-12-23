@@ -213,21 +213,7 @@ async def trades(request: Request) -> dict[str, Any]:
     return await svc(request).trade_report()
 
 
-@router.get("/signals.csv")
-async def signals_csv(
-    request: Request,
-    strategy: str | None = None,
-    symbol: str | None = None,
-    kind: str | None = None,
-    outcome: str | None = None,
-    day_from: str | None = None,
-    day_to: str | None = None,
-    scope: str | None = None,
-) -> Response:
-    s = svc(request)
-    rows = await s.analysed_signals(
-        limit=100_000, **signal_filters(s, strategy, symbol, kind, outcome, day_from, day_to, scope)
-    )
+def signals_as_csv(rows: list[dict[str, Any]]) -> str:
     out = io.StringIO()
     w = csv.writer(out)
     horizons = [1, 5, 15]
@@ -252,8 +238,26 @@ async def signals_csv(
             ]
             + ["" if r["returns"].get(h) is None else round(r["returns"][h], 4) for h in horizons]
         )
+    return out.getvalue()
+
+
+@router.get("/signals.csv")
+async def signals_csv(
+    request: Request,
+    strategy: str | None = None,
+    symbol: str | None = None,
+    kind: str | None = None,
+    outcome: str | None = None,
+    day_from: str | None = None,
+    day_to: str | None = None,
+    scope: str | None = None,
+) -> Response:
+    s = svc(request)
+    rows = await s.analysed_signals(
+        limit=100_000, **signal_filters(s, strategy, symbol, kind, outcome, day_from, day_to, scope)
+    )
     return Response(
-        out.getvalue(),
+        await asyncio.to_thread(signals_as_csv, rows),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="signals.csv"'},
     )

@@ -33,8 +33,8 @@ All answer `application/json`; none changes state.
 | `GET /api/signals/report?...` | the Signals page as data: signals with forward returns, per-strategy statistics |
 | `GET /api/signals/{id}` | one signal with outcomes, order, order updates, execution quality and trade |
 | `GET /api/orders?limit&offset&symbol&status&since` | orders, newest first |
-| `GET /api/trades` | round trips and statistics |
-| `GET /api/equity?since` | equity points for the chart (thinned to at most 2000) |
+| `GET /api/trades` | round trips and statistics of the connected account (`account`; without a broker, the account that traded last); `elsewhere` counts trades on other accounts. `run_ended` marks a paper trade whose run stopped before it closed |
+| `GET /api/equity?since` | the connected account's equity points for the chart (thinned to at most 2000); with the paper broker, of this run |
 | `GET /api/markets` | the watchlist |
 | `GET /api/bars/{symbol}?tf&limit&before&sma&ema&rsi` | bars, indicator series, markers; `before` pages backwards |
 | `GET /api/strategies` | running strategies and the catalogue of registered ones |
@@ -44,7 +44,7 @@ All answer `application/json`; none changes state.
 
 ## Actions (write)
 
-All are `POST` with a JSON body, need the token, and answer `{"ok": true, "message": ...}` or `{"ok": false, "error": ...}`.
+All are `POST` with a JSON body, need the token, and answer `{"ok": true, "message": ...}` or `{"ok": false, "error": ...}`. A `warning` next to `"ok": true` means the action was done but could not be written to the audit log: do not repeat it.
 
 | Endpoint | Body | Notes |
 |---|---|---|

@@ -14,7 +14,7 @@
 
 **Time bomb.** A test whose outcome depends on the calendar; the old warm-up test was one, anchored to a fixed date.
 
-**Flaky.** A test that passes or fails without a code change; this suite has none because it uses no sleeps, clock or network.
+**Flaky.** A test that passes or fails without a code change; this suite has none because it uses no network, waits only briefly and builds its data relative to now.
 
 **Exploratory session.** A manual run on a paper account following a plan and a list of probes.
 

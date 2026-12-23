@@ -15,7 +15,7 @@ Expected tail of the output:
 ```text
 ........................................................................ [ 68%]
 .................................                                        [100%]
-251 passed in 14s
+350 passed in 14s
 ```
 
 The count grows as tests are added; what matters is `passed` with no `failed`, `error` or `skipped` (one test, `tests/test_alpaca_mapping.py::test_timeframe_lookup_against_real_alpaca_enum`, skips itself when the `alpaca` extra is not installed; with the install line above it runs).
@@ -36,7 +36,7 @@ pytest -q -vv tests/test_xtb_broker.py                          # see each test 
 - `pyproject.toml` sets `asyncio_mode = "auto"` under `[tool.pytest.ini_options]`, so `async def` tests run without a marker, and `testpaths = ["tests"]`.
 - No test touches the network. Engine tests use `ReplayProvider` and `PaperBroker` from `tradesignals/providers/fake.py`; adapter tests use fakes or pure helper functions.
 - `tests/helpers.py` provides `ticks()`, `bars()`, `wave()`, `now_floor()` and the fixed epoch `T0`. There is no `conftest.py`; the helpers are plain functions.
-- The whole suite runs in about a second. There are no sleeps and no time-dependent assertions: the one test that touches the wall clock (`tests/test_engine.py::test_warmup_uses_history`) builds its history relative to now.
+- The whole suite runs in well under a minute. Tests of background tasks use very short waits; tests that depend on the wall clock (such as `tests/test_engine.py::test_warmup_uses_history`) build their data relative to now.
 
 ## Traps
 

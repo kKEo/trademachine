@@ -1,6 +1,6 @@
 import pytest
 
-from tradesignals.config import env_bool
+from tradesignals.config import ConfigError, env_bool, env_number, env_port
 
 
 @pytest.mark.parametrize(
@@ -41,3 +41,36 @@ def test_env_bool_rejects_anything_else_instead_of_failing_open(monkeypatch, raw
     monkeypatch.setenv("FLAG", raw)
     with pytest.raises(ValueError):
         env_bool("FLAG", True)
+
+
+def test_env_number_parses_and_falls_back_to_the_default(monkeypatch):
+    monkeypatch.setenv("LIMIT", " 12.5 ")
+    assert env_number("LIMIT", 200) == 12.5
+    monkeypatch.setenv("LIMIT", "7")
+    assert env_number("LIMIT", 5, whole=True) == 7 and isinstance(env_number("LIMIT", 5, whole=True), int)
+    for blank in ("", "   "):
+        monkeypatch.setenv("LIMIT", blank)
+        assert env_number("LIMIT", 200) == 200
+    monkeypatch.delenv("LIMIT")
+    assert env_number("LIMIT", 200) == 200
+
+
+@pytest.mark.parametrize("raw", ["nan", "inf", "-inf", "0", "-5", "abc", "1,5"])
+def test_env_number_rejects_values_that_would_switch_a_limit_off(monkeypatch, raw):
+    monkeypatch.setenv("LIMIT", raw)
+    with pytest.raises(ConfigError, match=r"LIMIT=.*greater than 0.*\.env"):  # names the setting and the fix
+        env_number("LIMIT", 200)
+
+
+def test_env_number_whole_rejects_fractions(monkeypatch):
+    monkeypatch.setenv("LIMIT", "2.5")
+    with pytest.raises(ConfigError, match="whole number"):
+        env_number("LIMIT", 5, whole=True)
+
+
+def test_env_port_range(monkeypatch):
+    monkeypatch.setenv("PORT", "8900")
+    assert env_port("PORT", 8788) == 8900
+    monkeypatch.setenv("PORT", "70000")
+    with pytest.raises(ConfigError, match="65535"):
+        env_port("PORT", 8788)

@@ -11,7 +11,9 @@ This page says what blocks a merge and why, and how to run exactly the same chec
 | Tests | `pytest -q` | any test fails or errors | the behaviour contract; `CLAUDE.md` requires a test for every behaviour change |
 | Docs drift | `python scripts/docs-check.py` | an environment variable, CLI flag, registry name or test name in the docs no longer matches the code, or a link, image or SUMMARY entry is broken | documentation that lies is worse than none |
 
-`ci.yml` runs all four on Python 3.11 and 3.12 for every push to `master`/`main` and every pull request. `docs.yml` runs the docs check again, builds the three books with a pinned, checksum-verified mdBook, and on pushes to the default branch publishes them to GitHub Pages.
+`ci.yml` installs the versions in `requirements-dev.lock` and runs all four on Python 3.11 and 3.12 for every push to `master`/`main` and every pull request. `docs.yml` runs the docs check again, builds the three books with a pinned, checksum-verified mdBook, and on pushes to the default branch publishes them to GitHub Pages.
+
+Actions are pinned to a commit and the workflows can only read the repository; only the job that publishes the docs, which never runs for a pull request, may write to Pages (`tests/test_deployment.py`). After changing a dependency, run `make lock`.
 
 There is no coverage threshold, no type checker and no pytest timeout. A hang in a test would block CI until the runner's own limit.
 

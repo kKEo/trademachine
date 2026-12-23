@@ -612,6 +612,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   border-bottom: 1px solid var(--line);
 }
 .notice[data-tone="bad"] { color: var(--down); }
+.notice[data-tone="warn"] { color: var(--warn); box-shadow: inset 3px 0 0 var(--warn); }
 .notice[data-tone="ok"] { box-shadow: inset 3px 0 0 var(--up); }
 .notice[data-tone="bad"] { box-shadow: inset 3px 0 0 var(--down); }
 
