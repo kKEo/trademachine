@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .. import analytics
-from ..engine import ActionRefused, SignalEngine
+from ..engine import ActionRefused, KillSwitchIncomplete, SignalEngine
 from ..events import (
     BarEvent,
     Event,
@@ -382,6 +382,9 @@ class ConsoleService:
         except ActionRefused as e:
             await self._db(self.store.audit, action, detail, f"refused: {e}", self.run_id)
             raise ActionError(_sentence(str(e))) from e
+        except KillSwitchIncomplete as e:  # it did halt and stop; the message says what is left to do
+            await self._db(self.store.audit, action, detail, f"incomplete: {e}", self.run_id)
+            raise ActionError(str(e), 502) from e
         except Exception as e:  # noqa: BLE001
             log.exception("console action %s failed", action)
             await self._db(self.store.audit, action, detail, f"failed: {e}", self.run_id)
